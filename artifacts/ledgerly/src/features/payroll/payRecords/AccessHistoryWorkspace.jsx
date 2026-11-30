@@ -16,7 +16,7 @@ export function AccessHistoryWorkspace(props) {
   return <ScopedAccessHistory key={JSON.stringify([actorId, companyId, role])} {...props} />;
 }
 
-function ScopedAccessHistory({ companyId, companyName, client = accessHistoryClient }) {
+function ScopedAccessHistory({ companyId, companyName, onRefreshAccess, client = accessHistoryClient }) {
   const [state, setState] = useState({ status: 'idle', result: null });
   const scope = useRef(null), inFlight = useRef(false);
   if (!scope.current) scope.current = requestScope();
@@ -36,7 +36,9 @@ function ScopedAccessHistory({ companyId, companyName, client = accessHistoryCli
   return <div className="workspace-page">
     <PageHeader eyebrow="Payroll and personal tax" title="Access history" context={companyName}
       description="Specialist role grants, invitations, changes and removals. Each history view is recorded in the audit trail."
-      actions={<Button onClick={read} disabled={state.status === 'loading'}>{state.status === 'idle' ? 'View history' : 'Refresh history'}</Button>} />
+      actions={state.status === 'denied' && onRefreshAccess
+        ? <Button onClick={onRefreshAccess}>Refresh company access</Button>
+        : <Button onClick={read} disabled={state.status === 'loading'}>{state.status === 'idle' ? 'View history' : 'Refresh history'}</Button>} />
     <AccessHistoryContent state={state} />
   </div>;
 }
@@ -49,7 +51,7 @@ function MembershipState({ role, active }) {
 export function AccessHistoryContent({ state }) {
   if (state.status === 'idle') return null;
   if (state.status === 'loading') return <section className="workspace-card p-4 sm:p-6" aria-busy="true"><p role="status">Loading access history…</p></section>;
-  if (state.status === 'denied') return <section className="workspace-card p-4 sm:p-6"><p role="alert">Owner access could not be confirmed. Previous history has been cleared. Refresh history to check access again.</p></section>;
+  if (state.status === 'denied') return <section className="workspace-card p-4 sm:p-6"><p role="alert">Owner access could not be confirmed. Previous history has been cleared.</p></section>;
   if (state.status !== 'ready' || !state.result) return <section className="workspace-card p-4 sm:p-6"><p role="alert">Access history could not be loaded. Previous history has been cleared. Refresh history to try again.</p></section>;
   const { events, has_more } = state.result;
   return <section className="workspace-card space-y-4 p-4 sm:p-6">

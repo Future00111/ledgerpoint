@@ -27,9 +27,9 @@ window.fetch = async (url, options = {}) => {
   if (hold) { hold = false; await new Promise(resolve => { release = resolve; }); }
   return response;
 };
-const mount = (companyId, actorId, role) => {
+const mount = (companyId, actorId, role, onRefreshAccess) => {
   actor = actorId;
-  root.render(<AccessHistoryWorkspace companyId={companyId} companyName="Synthetic company" actorId={actorId} role={role}/>);
+  root.render(<AccessHistoryWorkspace companyId={companyId} companyName="Synthetic company" actorId={actorId} role={role} onRefreshAccess={onRefreshAccess}/>);
 };
 const button = name => [...document.querySelectorAll('button')].find(el => el.textContent.trim() === name && !el.disabled);
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -67,14 +67,18 @@ async function exercise() {
   button('View history').click();
   await until(() => text().includes('No specialist access changes recorded'));
   stage = 'denial';
-  mount(f.company,f.owner,'owner');
+  mount(f.company,f.reader,'owner', async () => {
+    const response = await fetch('/api/companies');
+    const memberships = await response.json();
+    mount(f.company,f.reader,memberships.roles[f.company]);
+  });
   const reload = await until(() => button('View history'));
-  actor = f.reader; // Stale owner UI, current server membership denies the request.
   reload.click();
-  await until(() => document.querySelector('[role=alert]'));
-  if (text().includes(f.membership)) throw Error('Denied history visible');
-  mount(f.company,f.reader,'personal_tax_preparer');
-  await pause(75);
+  const refreshAccess = await until(() => button('Refresh company access'));
+  if (text().includes(f.membership) || button('Refresh history')) throw Error('Denied history visible');
+  refreshAccess.click();
+  await until(() => text().includes('Only a current company owner'));
+  if (membershipReads !== 3) throw Error('Expected a fresh membership lookup after denial');
   if (button('View history') || button('Refresh history') || text().includes(f.membership) || reads !== 4)
     throw Error('Unexpected non-owner access');
 }
