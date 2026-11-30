@@ -1,0 +1,14 @@
+{
+  "source": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
+  "previousSource": "6b3cfbc7c654a4f6961d2846bd145c1ffd2597bc",
+  "regressionRun": 46434473850,
+  "queueRevision": 972,
+  "parent": "P02-04",
+  "status": "pending",
+  "integrated": [
+    "Payroll revision review including deductions, refunds and role changes",
+    "Mounted payroll and personal tax membership retries",
+    "Owner access-history lookup retry and refresh after denied access"
+  ],
+  "next": "Check the outstanding local payroll approval decision against the current revision store and approval criteria before claiming implementation. Reuse the merged review and access recovery flows."
+}
