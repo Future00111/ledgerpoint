@@ -1,23 +1,18 @@
 {
   "version": 2,
-  "revision": 638,
+  "revision": 639,
   "repository": "Future00111/ledgerpoint",
   "codeBranch": "codex/whole-product-first-sprint",
   "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
   "catalogPath": "docs/development/work-backlog.json",
   "statePath": "docs/development/work-state.json",
-  "status": "leased",
-  "lease": {
+  "status": "idle",
+  "lease": null,
+  "lastOwner": {
     "runId": "sprint-reconciliation-fc376c65-c885-4a8e-9027-d41fc1e3d925",
     "tokenSha256": "16e4d5fbcfc7cc8f70f593a45b9d73c6423b34c22582e0a2b68e23dc1d564f0c",
     "acquiredAt": 1796133903647,
     "expiresAt": 1796135703647
-  },
-  "lastOwner": {
-    "runId": "bank-clear-d0d33224-5d78-4028-91f3-65c8cd445491",
-    "tokenSha256": "cdfec0337ab222c96bac7a9a1053096c393bc55af7df11f8f6ff68bfbc026159",
-    "acquiredAt": 1795108220413,
-    "expiresAt": 1795111820413
   },
   "checkpoint": {
     "ref": "refs/heads/codex/whole-product-first-sprint",
@@ -33,7 +28,7 @@
     "at": 1796133903648,
     "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6"
   },
-  "updatedAt": 1796133903648,
+  "updatedAt": 1796133903649,
   "integrationPullRequest": 29,
   "standingDevelopmentApproval": {
     "approvedAt": "2026-11-17T13:32:29.938Z",
