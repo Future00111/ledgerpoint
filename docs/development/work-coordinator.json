@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "revision": 637,
+  "revision": 638,
   "repository": "Future00111/ledgerpoint",
   "codeBranch": "codex/whole-product-first-sprint",
-  "codeHead": "6b3cfbc7c654a4f6961d2846bd145c1ffd2597bc",
+  "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
   "catalogPath": "docs/development/work-backlog.json",
   "statePath": "docs/development/work-state.json",
   "status": "leased",
@@ -20,145 +20,20 @@
     "expiresAt": 1795111820413
   },
   "checkpoint": {
-    "ref": "refs/heads/codex/ledgerly-work-queue-state",
-    "sha": "6a827c3fead8599a70d4946c71ed07a2e03f0917",
+    "ref": "refs/heads/codex/whole-product-first-sprint",
+    "sha": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
     "evidence": [
       {
         "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "6a827c3fead8599a70d4946c71ed07a2e03f0917",
-        "path": "docs/development/candidates/bank-lookup-clear-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "6ff544d41a8af718534aa8d4a8dcd623f44aec3a",
-        "path": "docs/development/candidates/dated-loan-deductions-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "4b8d7b72861d71506c1cc6a5ce3bc86019056e35",
-        "path": "docs/development/candidates/dual-loan-notice-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "7859eb36ca0fb82202dfebee4acfcc7aa91918c4",
-        "path": "docs/development/candidates/regular-single-notice-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "24ff1963cebbb9714eac0cb044b88655a70aa3eb",
-        "path": "docs/development/candidates/protected-single-loan-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "aabc7e581869e8a678dab632a6d3bf973158baa9",
-        "path": "docs/development/candidates/protected-student-postgraduate-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "62121bf34a3ed96746eb489ff45250031f093cb6",
-        "path": "docs/development/candidates/regular-student-postgraduate-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "0d26038f3a26f35138dca95c4a7a5f6eb8d4aa33",
-        "path": "docs/development/candidates/protected-regular-loans-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "7d69fca9551d6e8290147bfaed4b6c0523935d14",
-        "path": "docs/development/candidates/regular-loan-pair-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "b6449d516afbd38b22a6c03d69cf5d0455eb95fe",
-        "path": "docs/development/candidates/protected-monthly-loans-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "48a21dd6723d24d1d81790f979d77c9f5c080525",
-        "path": "docs/development/candidates/monthly-loan-pair-reference-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "65762160202795af891760e1176cf259a97a3a0a",
-        "path": "docs/development/candidates/paired-loans-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "cc40bffb15cd3b611cd038d1c3449132875dfbf8",
-        "path": "docs/development/candidates/plan2-periods-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "1565f2f015a6a9be9efd387c3d6c083542cbf9ff",
-        "path": "docs/development/candidates/plan2-weekly-20261119/integrated/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "0e2e6fb4a4b6c8bba65b764a98e85487f758cd59",
-        "path": "docs/development/candidates/coordinator-handoff-20261119/accepted/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "2efdf1b99696f00f031451c4379f02f338f29617",
-        "path": "docs/development/candidates/payment-history-readiness/accepted/integration.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "2be7811ed92ebb1b106de733cce22d2c6b792287",
-        "path": "docs/development/candidates/bank-read-20261118/accepted/accepted-queue-delta.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "91eefe8b7a4778baf2f0832a2cb072deab56cf8a",
-        "path": "docs/development/candidates/bank-read-20261118/accepted/verification.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/published-queue-delta.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/source-review.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/independent-review.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/publication-preflight.json"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/combined.log"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/build.log"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "23b135b9a11baaae1cb55401a0774922bd4caf94",
-        "path": "docs/development/candidates/bank-read-20261118/published/restore-unit.log"
-      },
-      {
-        "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "f4ecc71bf0d2b97ed996756647d4cecc9715ea69",
-        "path": "docs/development/candidates/bank-read-20261118/recovery/stop-evidence-20261119.json"
+        "sha": "a090bed8f485a311771f539e598d47700eb4ae81",
+        "path": "docs/development/reconciliation/sprint-a155723.json"
       }
     ],
-    "runId": "bank-clear-d0d33224-5d78-4028-91f3-65c8cd445491",
-    "at": 1795108544914,
-    "codeHead": "6b3cfbc7c654a4f6961d2846bd145c1ffd2597bc"
+    "runId": "sprint-reconciliation-fc376c65-c885-4a8e-9027-d41fc1e3d925",
+    "at": 1796133903648,
+    "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6"
   },
-  "updatedAt": 1796133903647,
+  "updatedAt": 1796133903648,
   "integrationPullRequest": 29,
   "standingDevelopmentApproval": {
     "approvedAt": "2026-11-17T13:32:29.938Z",
