@@ -8,7 +8,9 @@ import express from 'express';
 import {createAccountingRouter} from '../../routes/accountingDocuments';
 import {verifyDraftBody, draftParserErrors} from '../financialDrafts/jsonBoundary';
 
-export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string) {
+import {createDocumentIntakeRouter} from '../../routes/documentIntake';
+export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string, supplierMode = false) {
+  const start = supplierMode ? '/documents' : '/invoices/new';
   const root = process.cwd();
   const build = createRequire(path.join(root,'artifacts/api-server/package.json'))('esbuild');
   const dir = mkdtempSync(path.join(os.tmpdir(),'invoice-credit-form-'));
@@ -22,17 +24,20 @@ export async function postInvoiceAndCreditFromForms(company:string, customer:str
   try {
     await new Promise<void>((resolve,reject) => listener.once('listening',resolve).once('error',reject));
     app.use(express.json({verify:verifyDraftBody}), draftParserErrors);
-    app.use('/api/companies/:companyId',createAccountingRouter((req,_res,next) => {
+    const auth:express.RequestHandler = (req,_res,next) => {
       (req as any).userId = actor;
       next();
-    }));
+    };
+    app.use('/api/companies/:companyId/document-intake',createDocumentIntakeRouter(auth));
+    app.use('/api/companies/:companyId',createAccountingRouter(auth));
+    if (supplierMode) app.use('/fixture-files',express.static(path.join(root,'tools/accounting-flow/fixtures')));
     const bundle = path.join(dir,'bundle.js');
-    build.buildSync({entryPoints:[path.join(root,'tools/accounting-flow/form-entry.jsx')],outfile:bundle,
+    build.buildSync({entryPoints:[path.join(root,'tools/accounting-flow',supplierMode ? 'supplier-form-entry.jsx' : 'form-entry.jsx')],outfile:bundle,
       bundle:true,jsx:'automatic',nodePaths:[path.join(root,'artifacts/ledgerly/node_modules')],
       alias:{'@/lib/useCompany':path.join(root,'tools/accounting-flow/browser-company.mjs'),'@':path.join(root,'artifacts/ledgerly/src')},
       define:{'import.meta.env.BASE_URL':'"/"','process.env.NODE_ENV':'"production"'}});
     app.get('/bundle.js',(_req,res) => res.sendFile(bundle));
-    app.get('/invoices/new',(_req,res) => res.type('html').send(
+    app.get(start,(_req,res) => res.type('html').send(
       '<!doctype html><meta charset="utf-8"><div id="root"></div><script>window.syntheticCompany=' +
       JSON.stringify({id:company, customer, name:'Synthetic customer journey',vat_registered:true})+
       '</script><script src="/bundle.js"></script>'));
@@ -44,7 +49,7 @@ export async function postInvoiceAndCreditFromForms(company:string, customer:str
     const address = listener.address();
     assert.ok(address && typeof address !== 'string');
     browser = spawn('chromium',['--headless','--disable-gpu','--disable-background-networking',
-      '--user-data-dir='+dir+'/profile','http://127.0.0.1:'+address.port+'/invoices/new'],{stdio:'ignore'});
+      '--user-data-dir='+dir+'/profile','http://127.0.0.1:'+address.port+start],{stdio:'ignore'});
     browser.once('error',fail);
     browser.once('exit',code => fail(Error('Chromium exited: '+code)));
     timer = setTimeout(() => fail(Error('Invoice-entry browser timed out')),60000);
