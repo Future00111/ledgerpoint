@@ -37,6 +37,8 @@ async function run() {
   const input = await until('supplier upload',()=>find('input[aria-label="Choose source files"]'));
   input.files = files.files;
   input.dispatchEvent(new Event('change',{bubbles:true}));
+  await until("both uploaded originals", () => numbers.every(number =>
+    find('article[aria-label="Source file '+number+'.pdf"]')));
   const ids = [];
   for (const [index, number] of numbers.entries()) {
     const name = number+'.pdf';
