@@ -2660,7 +2660,7 @@ test('a ten-pound sales credit leaves a hundred-pound invoice part paid and trac
     });
     fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="bundle.js"></script>');
     const html = execFileSync('chromium', ['--headless', '--disable-gpu', '--disable-background-networking',
-      '--user-data-dir=' + path.join(dir, 'profile'), '--dump-dom', 'file://' + path.join(dir, 'index.html')],
+      '--user-data-dir=' + path.join(dir, 'profile'), '--virtual-time-budget=5000', '--dump-dom', 'file://' + path.join(dir, 'index.html')],
       {encoding: 'utf8', timeout: 30000});
     assert.match(html, /<title>Credit trace passed<\/title>/);
   } finally {
