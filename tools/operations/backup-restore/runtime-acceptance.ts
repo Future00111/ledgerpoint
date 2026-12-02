@@ -104,13 +104,14 @@ async function main() {
       }
     };
     if (phase === 'prepare') {
-      const seeds = await pool.query(`SELECT e.company_id,e.id,e.source,e.actor_id
+      const seeds = await pool.query(`SELECT e.company_id,e.id,e.party_id,e.source,e.actor_id
         FROM accounting_payment_events e JOIN conditional_discount_commit_witnesses w ON w.event_id=e.id AND w.company_id=e.company_id
         JOIN customers c ON c.id=e.party_id AND c.company_id=e.company_id
         WHERE e.actor_id='synthetic-witness-owner' AND e.kind='payment' AND e.party_type='customer'
         AND c.name='Synthetic restore payment customer' AND e.source->'intent'->>'reference'='Restore rehearsal opening payment'`);
       assert.equal(seeds.rows.length,1,'Expected exactly one dedicated restore payment');
       const fixture = seeds.rows[0];
+      assert.equal(fixture.source.intent.party_id,fixture.party_id);
       assert.deepEqual(fixture.source.intent.allocations,[]);
       assert.equal(fixture.source.intent.amount_minor,'100');
       const documents = await pool.query('SELECT id FROM accounting_document_sources WHERE company_id=$1 AND party_id=$2',
