@@ -2706,3 +2706,15 @@ test('a ten-pound sales credit leaves a hundred-pound invoice part paid and trac
     fs.rmSync(dir, {recursive: true, force: true, maxRetries: 3});
   }
 });
+
+test('supplier inbox forms retain both original files and post a £12 credit against the £120 bill', async () => {
+  const f = await fixture();
+  const ids = await postInvoiceAndCreditFromForms(f.company, f.supplier, actor, true);
+  const credit = (await request(f.company,'/accounting-documents/'+ids.credit)).data;
+  assert.equal(credit.status,'posted');
+  assert.equal(credit.original_id,ids.invoice);
+  const report = (await request(f.company,'/accounting-reports?from=2026-10-01&to=2026-10-31')).data;
+  const item = report.open_items.find((row:any)=>row.id===ids.invoice);
+  assert.deepEqual([item.gross_minor,item.credited_minor,item.open_minor],['12000','1200','10800']);
+  assert.equal(report.vat.box4_pence,'1800');
+});
