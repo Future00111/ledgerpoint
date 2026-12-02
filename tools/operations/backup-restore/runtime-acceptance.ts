@@ -104,19 +104,18 @@ async function main() {
       }
     };
     if (phase === 'prepare') {
-      // Reuse the dedicated fixture's valid configuration and single owner.
-      // Create this event through the native transaction before the dump baseline.
-      const fixture = (await pool.query(`SELECT e.company_id,e.id,e.source,e.actor_id
+      const seeds = await pool.query(`SELECT e.company_id,e.id,e.source,e.actor_id
         FROM accounting_payment_events e JOIN conditional_discount_commit_witnesses w ON w.event_id=e.id AND w.company_id=e.company_id
+        JOIN customers c ON c.id=e.party_id AND c.company_id=e.company_id
         WHERE e.actor_id='synthetic-witness-owner' AND e.kind='payment' AND e.party_type='customer'
-        -- The prepare phase posts £1. Do not contaminate another restore
-        -- acceptance fixture's expected historical or unapplied balances.
-        AND NOT EXISTS(SELECT 1 FROM conditional_discount_compensations c WHERE c.company_id=e.company_id)
-        AND NOT EXISTS(SELECT 1 FROM conditional_discount_replacement_observations o WHERE o.company_id=e.company_id)
-        AND (SELECT count(*) FROM company_users u WHERE u.company_id=e.company_id AND u.user_id=e.actor_id)=1
-        AND EXISTS(SELECT 1 FROM company_users u WHERE u.company_id=e.company_id AND u.user_id=e.actor_id AND u.is_active AND u.role='owner')
-        ORDER BY e.id LIMIT 1`)).rows[0];
-      assert.ok(fixture, 'Populated native witness fixture is required before restore.');
+        AND c.name='Synthetic restore payment customer' AND e.source->'intent'->>'reference'='Restore rehearsal opening payment'`);
+      assert.equal(seeds.rows.length,1,'Expected exactly one dedicated restore payment');
+      const fixture = seeds.rows[0];
+      assert.deepEqual(fixture.source.intent.allocations,[]);
+      assert.equal(fixture.source.intent.amount_minor,'100');
+      const documents = await pool.query('SELECT id FROM accounting_document_sources WHERE company_id=$1 AND party_id=$2',
+        [fixture.company_id,fixture.source.intent.party_id]);
+      assert.equal(documents.rowCount,0,'The unallocated restore payment customer must have no accounting documents');
       // Reuse the capture permission fixture; no source or membership mutation.
       const source = (await pool.query(`SELECT s.*,inactive.user_id inactive_actor,reader.user_id reader_actor
         FROM document_intake_sources s
