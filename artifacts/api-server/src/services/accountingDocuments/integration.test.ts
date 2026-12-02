@@ -1,3 +1,4 @@
+import {postInvoiceAndCreditFromForms} from './formBrowser';
 import {registerCorrectionAdmissionJourney} from '../operationRecovery/correctionAdmissionJourney';
 import test,{before,after} from "node:test";
 import assert from "node:assert/strict";
@@ -2626,10 +2627,12 @@ registerCorrectionAdmissionJourney({fixture,create,post,source,request,admin,act
 
 test('a ten-pound sales credit leaves a hundred-pound invoice part paid and traceable in reports', async () => {
   const f = await fixture();
-  const invoice = await create(f, 'sales_invoice', source(f.customer, '10', '10'));
-  await post(f, invoice);
-  const credit = await creditDoc(f, invoice, '1');
-  await post(f, credit);
+  const ids = await postInvoiceAndCreditFromForms(f.company, f.customer, actor);
+  const invoice = (await request(f.company, '/accounting-documents/' + ids.invoice)).data;
+  const credit = (await request(f.company, '/accounting-documents/' + ids.credit)).data;
+  assert.equal(invoice.status, 'posted');
+  assert.equal(credit.original_id, invoice.id);
+  assert.equal(credit.status, 'posted');
   const retry = await post(f, credit);
   assert.equal(retry.data.status, 'duplicate');
 
