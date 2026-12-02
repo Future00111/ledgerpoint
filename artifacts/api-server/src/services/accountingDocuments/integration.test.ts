@@ -2623,3 +2623,47 @@ const wait=async(fn,label)=>{await fetch('/progress',{method:'POST',headers:{'Co
 });
 
 registerCorrectionAdmissionJourney({fixture,create,post,source,request,admin,actor,readOnly,socket});
+
+test('a ten-pound sales credit leaves a hundred-pound invoice part paid and traceable in reports', async () => {
+  const f = await fixture();
+  const invoice = await create(f, 'sales_invoice', source(f.customer, '10', '10'));
+  await post(f, invoice);
+  const credit = await creditDoc(f, invoice, '1');
+  await post(f, credit);
+  const retry = await post(f, credit);
+  assert.equal(retry.data.status, 'duplicate');
+
+  const report = (await request(f.company, '/accounting-reports?from=2026-10-01&to=2026-10-31')).data;
+  const item = report.open_items.find((row:any) => row.id === invoice.id);
+  assert.deepEqual([item.settlement, item.gross_minor, item.credited_minor, item.paid_minor, item.open_minor],
+    ['part_paid', '10000', '1000', '0', '9000']);
+  assert.equal(report.pnl.revenue_minor, '7500');
+  assert.equal(report.pnl.profit_minor, '7500');
+  assert.equal(report.vat.box1_pence, '1500');
+  for (const [doc, vat] of [[invoice, '1667'], [credit, '-167']] as const) {
+    assert.equal(report.posted_documents.find((row:any) => row.id === doc.id).vat_minor, vat);
+    assert.ok(report.general_ledger.some((row:any) => row.source_id === doc.id));
+  }
+
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const {createRequire} = await import('node:module');
+  const root = process.cwd();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgerpoint-credit-trace-'));
+  try {
+    fs.copyFileSync(path.join(root, 'tools/accounting-flow/credit-trace-browser.jsx'), path.join(dir, 'entry.jsx'));
+    fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+    createRequire(path.join(root, 'artifacts/api-server/package.json'))('esbuild').buildSync({
+      entryPoints: [path.join(dir, 'entry.jsx')], outfile: path.join(dir, 'bundle.js'), bundle: true, jsx: 'automatic',
+      alias: {'@': path.join(root, 'artifacts/ledgerly/src')}, nodePaths: [path.join(root, 'artifacts/ledgerly/node_modules')],
+      define: {'process.env.NODE_ENV': '"production"'},
+    });
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="bundle.js"></script>');
+    const html = execFileSync('chromium', ['--headless', '--disable-gpu', '--disable-background-networking',
+      '--user-data-dir=' + path.join(dir, 'profile'), '--virtual-time-budget=5000', '--dump-dom', 'file://' + path.join(dir, 'index.html')],
+      {encoding: 'utf8', timeout: 30000});
+    assert.match(html, /<title>Credit trace passed<\/title>/);
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true, maxRetries: 3});
+  }
+});
