@@ -26,7 +26,8 @@ async function click(id) {
 }
 async function saveAndPost(total) {
   await click('button-save');
-  await until('saved total '+total, () => byTest('totals')?.textContent.includes(total));
+  await until('saved document '+total, () => /\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(location.pathname) &&
+    byTest('totals')?.textContent.includes(total) && byTest('button-post') && !byTest('button-post').disabled);
   await click('button-post');
   await click('button-confirm-posting');
   await until('posted journal', () => find('a[href*="/accounting/journals/"]') && !byTest('button-confirm-posting') && !byTest('button-save'));
