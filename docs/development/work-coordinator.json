@@ -1,13 +1,18 @@
 {
   "version": 2,
-  "revision": 639,
+  "revision": 640,
   "repository": "Future00111/ledgerpoint",
   "codeBranch": "codex/whole-product-first-sprint",
   "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
   "catalogPath": "docs/development/work-backlog.json",
   "statePath": "docs/development/work-state.json",
-  "status": "idle",
-  "lease": null,
+  "status": "leased",
+  "lease": {
+    "runId": "supplier-batch-1ea9245b-fc4c-4dcb-88d7-d97599e66443",
+    "tokenSha256": "e29efff4e07cd33b21720d84310142a4b1eb3b0b3d237a77f3e22b71127b01fb",
+    "acquiredAt": 1796224884487,
+    "expiresAt": 1796228484487
+  },
   "lastOwner": {
     "runId": "sprint-reconciliation-fc376c65-c885-4a8e-9027-d41fc1e3d925",
     "tokenSha256": "16e4d5fbcfc7cc8f70f593a45b9d73c6423b34c22582e0a2b68e23dc1d564f0c",
@@ -28,7 +33,7 @@
     "at": 1796133903648,
     "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6"
   },
-  "updatedAt": 1796133903649,
+  "updatedAt": 1796224884487,
   "integrationPullRequest": 29,
   "standingDevelopmentApproval": {
     "approvedAt": "2026-11-17T13:32:29.938Z",
