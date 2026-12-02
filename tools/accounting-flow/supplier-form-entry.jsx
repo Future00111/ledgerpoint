@@ -59,13 +59,16 @@ async function run() {
       enter('q0','10');
       enter('p0','12');
       enter('t0','STANDARD_20');
-      if (!byTest('checkbox-vat-eligible').checked) byTest('checkbox-vat-eligible').click();
     }
+    const vat = byTest('checkbox-vat-eligible');
+    if (vat && !vat.disabled && !vat.checked) vat.click();
     enter('number',number);
     const total = index ? '£12.00' : '£120.00';
     find('button[value="review"]').click();
     await until('review '+number,()=>find('[aria-label="Reviewed source totals"]')?.textContent.includes(total));
-    for (const box of document.querySelectorAll('fieldset input[type=checkbox]')) if (!box.checked) box.click();
+    const checks = document.querySelectorAll('[aria-label="Review source before saving"] fieldset input[type=checkbox]');
+    if (checks.length !== 3) throw Error('Missing source confirmations');
+    for (const box of checks) if (!box.checked) box.click();
     (await until('save linked draft',()=>find('button[value="save"]:enabled'))).click();
     await until('saved draft',()=>!location.pathname.endsWith('/new') && byTest('totals')?.textContent.includes(total));
     await click('button-post');
