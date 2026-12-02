@@ -1588,6 +1588,42 @@ test('capture evidence and audit are immutable and document links enforce tenant
   assert.equal(created.status,201,JSON.stringify(created));
   await assert.rejects(admin.query('UPDATE document_intake_sources SET document_id=NULL,review_fingerprint=NULL,revision=$2 WHERE id=$1',[s.id,randomUUID()]));
 });
+test('uploaded supplier bill and linked credit reconcile to £108 due, £18 input VAT and both original PDFs', async () => {
+  const f = await fixture();
+  async function captureAndPost(number:string, envelope:any) {
+    const filename = number + '.pdf';
+    const bytes = await (await import('node:fs/promises')).readFile(path.join('tools/accounting-flow/fixtures',filename));
+    const uploaded = await captured(f,{filename,media_type:'application/pdf',content_base64:bytes.toString('base64')});
+    const review = await captureReview(f,uploaded,envelope);
+    const saved = await request(f.company,'/document-intake/'+uploaded.id+'/draft','POST',review,uploaded.revision);
+    assert.equal(saved.status,201,JSON.stringify(saved));
+    const doc = saved.data.document;
+    assert.equal(doc.status,'draft');
+    await post(f,doc);
+    return {doc,filename,bytes,sourceId:uploaded.id};
+  }
+  const bill = await captureAndPost('SYN-BILL-120',{kind:'purchase_bill',purchase_vat_eligible:true,
+    source:{...source(f.supplier,'12','10'),invoice_number:'SYN-BILL-120'}});
+  const credit = await captureAndPost('SYN-CREDIT-12',{kind:'supplier_credit_note',purchase_vat_eligible:true,
+    source:{...bill.doc.source,invoice_number:'SYN-CREDIT-12',line_items:bill.doc.source.line_items.map((line:any)=>({...line,quantity:'1'}))},
+    original_id:bill.doc.id,original_line_refs:[0],reason:'One unit returned',
+    adjustment_method:'offset_outstanding',effective_adjustment_date:bill.doc.source.issue_date});
+  const report = (await request(f.company,'/accounting-reports?from=2026-10-01&to=2026-10-31')).data;
+  const item = report.open_items.find((row:any)=>row.id===bill.doc.id);
+  assert.deepEqual([item.gross_minor,item.credited_minor,item.paid_minor,item.open_minor],['12000','1200','0','10800']);
+  assert.equal(report.vat.box4_pence,'1800');
+  assert.equal(report.pnl.expense_minor,'9000');
+  assert.notEqual(bill.sourceId,credit.sourceId);
+  for (const record of [bill,credit]) {
+    assert.ok(report.posted_documents.some((row:any)=>row.id===record.doc.id));
+    const links = (await request(f.company,'/document-intake?document_id='+record.doc.id)).data.sources;
+    assert.deepEqual(links.map((s:any)=>[s.id,s.filename,s.document_id]),[[record.sourceId,record.filename,record.doc.id]]);
+    const original = await fetch(base+'/companies/'+f.company+'/document-intake/'+links[0].id+'/content',{headers:{'x-test-actor':actor}});
+    assert.equal(original.status,200);
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()),record.bytes);
+  }
+});
+
 test('captured supplier credits retain original source rates and native settlement controls',async()=>{
   const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier));await post(f,bill);
   const s=await captured(f),envelope={kind:'supplier_credit_note',purchase_vat_eligible:true,
