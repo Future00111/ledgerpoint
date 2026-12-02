@@ -1,0 +1,22 @@
+{
+  "reviewedSource": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
+  "scope": "Synthetic England employee, one monthly employment, 30 April 2026, cumulative 999L, category A, zero opening balances and ordinary cash only. See the pinned fixture for exclusions.",
+  "fixture": "employee-month-one-2026-27.json",
+  "fixtureSha256": "45ec5e018210e0917f40110b48a40fdbf92c581106fc0169e17a949cb51aa979",
+  "engine": "employeeMonthOneDraft.mjs",
+  "engineSha256": "cbb672222f5539a61024c1ecfeaeaa4179429f252777ca384fe26d899a47ccf3",
+  "payeSource": "HMRC PAYE v1.1 rest_of_uk / Large_code_mthly / row 6",
+  "payeArchiveSha256": "163b18bd7dcfb699b8d77ec621ac1d4509372299de72daa1a5a027564caf188c",
+  "niSource": "https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027",
+  "expectedPence": {
+    "gross": 250000,
+    "paye": 33320,
+    "employeeNi": 11616,
+    "employerNi": 31245,
+    "net": 205064
+  },
+  "independentReview": "A separate Codex reviewer verified the workbook result and recomputed both NI contributions and net pay. Scope is the arithmetic of this single reference fixture.",
+  "replay": "node --test artifacts/api-server/src/services/payroll/contracts/employeeMonthOne*.test.mjs",
+  "result": "70 passed",
+  "next": "Implement and independently review a scoped adapter that checks the full employment context and rule version before producing a qualified revision."
+}
