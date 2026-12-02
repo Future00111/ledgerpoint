@@ -35,6 +35,7 @@ async function run() {
     files.items.add(new File([await response.blob()],name,{type:'application/pdf'}));
   }
   const input = await until('supplier upload',()=>find('input[aria-label="Choose source files"]'));
+  const originals = Array.from(files.files);
   input.files = files.files;
   input.dispatchEvent(new Event('change',{bubbles:true}));
   await until("both uploaded originals", () => numbers.every(number =>
@@ -88,7 +89,7 @@ async function run() {
       download.click();
       const bytes = await (await fetch(await until('download '+name,()=>blobUrl))).arrayBuffer();
       const hash = buffer => crypto.subtle.digest('SHA-256',buffer).then(value=>new Uint8Array(value).join(','));
-      if (await hash(bytes) !== await hash(await files.files[index].arrayBuffer())) throw Error('Original mismatch '+name);
+      if (await hash(bytes) !== await hash(await originals[index].arrayBuffer())) throw Error('Original mismatch '+name);
     } finally { document.removeEventListener('click',captureDownload); }
     if (!index) byTest('button-back').click();
   }
