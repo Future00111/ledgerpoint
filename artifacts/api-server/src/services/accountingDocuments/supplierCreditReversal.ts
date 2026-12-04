@@ -43,6 +43,21 @@ export async function assertAfterSupplierReversals(q:Queryable, company:string, 
   if (later.rowCount) fail(409,'DATE_PRECEDES_SETTLEMENT_ACTIVITY');
 }
 
+// The normal posted-credit form uses the paid-credit command even when every
+// penny offsets the bill and the command releases no payment allocations.
+function ordinaryOffsetOperation(op:any,company:string,credit:any) {
+  const review=op.intent,result=op.result;
+  if(!review || !result || ['purpose','conditional_admission','commercial_admission','conditional_credit_payload'].some(key=>key in review) ||
+    review.intent?.request_id!==op.request_id || typeof review.intent.reason!=='string' ||
+    review.document_id!==credit.id || review.original_id!==credit.original_id || review.original_kind!=='purchase_bill' ||
+    review.revision!==credit.revision || review.date!==credit.source.issue_date ||
+    review.credit_minor!==credit.money.gross_pence || review.offset_minor!==review.credit_minor || review.released_minor!=='0' ||
+    !Array.isArray(review.releases) || review.releases.length || !Array.isArray(result.releases) || result.releases.length ||
+    result.status!=='posted' || result.document_id!==credit.id || result.journal_id!==credit.journal_id || result.request_id!==op.request_id) return false;
+  return op.request_hash===hash({company,actor:op.actor_id,id:credit.id,expected:credit.revision,
+    request_id:op.request_id,reason:review.intent.reason,review_token:review.review_token,releases:[]});
+}
+
 async function eligible(q:Queryable, company:string, credit:any) {
   if (credit.kind!=='supplier_credit_note'||credit.status!=='posted'||!credit.original_id||
       credit.source.discount_adjustment||credit.adjustment_method!=='offset_outstanding') return false;
@@ -59,8 +74,10 @@ async function eligible(q:Queryable, company:string, credit:any) {
   const related=await q.query(`SELECT 1 FROM canonical_journal_relations WHERE company_id=$1
     AND (original_journal_id IN ($2,$3) OR related_journal_id IN ($2,$3)) LIMIT 1`,[company,bill.journal_id,credit.journal_id]);
   if (related.rowCount) return false;
-  if ((await q.query("SELECT to_regclass('public.accounting_paid_credit_operations') present")).rows[0].present &&
-      (await q.query('SELECT 1 FROM accounting_paid_credit_operations WHERE company_id=$1 AND credit_id=$2',[company,credit.id])).rowCount) return false;
+  if ((await q.query("SELECT to_regclass('public.accounting_paid_credit_operations') present")).rows[0].present) {
+    const ops=(await q.query('SELECT * FROM accounting_paid_credit_operations WHERE company_id=$1 AND credit_id=$2',[company,credit.id])).rows;
+    if(ops.length>1 || (ops.length===1 && !ordinaryOffsetOperation(ops[0],company,credit))) return false;
+  }
   // Paid/allocated bills and legacy bank matches need their own reviewed cash workflow.
   const activity=await q.query(`SELECT 1 FROM purchase_bills WHERE company_id=$1 AND id=$2 AND amount_paid<>0
     UNION ALL SELECT 1 FROM accounting_payment_events WHERE company_id=$1 AND allocations @> jsonb_build_array(jsonb_build_object('document_id',$2::text))

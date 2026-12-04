@@ -301,6 +301,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       if (!stillCurrent()) return;
       setDiscountPending(null);
       setDoc({ ...doc, status: 'posted', journal_id: r.journal_id });
+      if (kind === 'supplier_credit_note' && editId) setDocumentRefresh(value => value + 1);
       setReview(null);
       toast({ title: r.status === 'duplicate' ? 'Already posted' : 'Posted to accounts', description: 'Journal recorded.' });
     } catch (err) { if (stillCurrent()) setError(err); } finally { if (stillCurrent()) setBusy(false); }

@@ -24,7 +24,7 @@ async function run() {
   const stage = window.syntheticCompany.stage;
   if (stage === 'reverse') {
     (await wait('open reversal', () => button('Reverse supplier credit'))).click();
-    const form = find('form[aria-label="Reverse supplier credit"]');
+    const form = await wait('reversal form', () => find('form[aria-label="Reverse supplier credit"]'));
     const field = (selector,value) => {
       const input = form.querySelector(selector);
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);

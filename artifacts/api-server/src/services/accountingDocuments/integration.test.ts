@@ -1811,6 +1811,12 @@ test('paid supplier and customer credits atomically release allocations, preserv
     assert.equal((await commitPaidCredit(f.company,actor,credit.id,credit.revision,body)).status,'duplicate');
     await assert.rejects(()=>commitPaidCredit(f.company,actor,credit.id,credit.revision,{...body,reason:'Changed'}),(e:any)=>e.code==='IDEMPOTENCY_CONFLICT');
     assert.equal(await journalCount(),n+2);assert.equal(await admissionCount(),admissionsBefore);
+    if(kind==='purchase_bill') {
+      const reversed=await request(f.company,'/accounting-documents/'+credit.id+'/supplier-credit-reversals','POST',
+        {request_id:randomUUID(),date:'2026-10-23',reason:'Refused cash-dependent reversal'},credit.revision);
+      assert.equal(reversed.error.code,'SUPPLIER_CREDIT_REVERSAL_UNSUPPORTED');
+      assert.equal(await journalCount(),n+2);
+    }
     const beforeRelease=await reports(f.company,actor,'2026-10-01','2026-10-21'),afterRelease=await reports(f.company,actor,'2026-10-01','2026-10-22');
     assert.equal(beforeRelease.open_items[0].paid_minor,'12000');assert.equal(beforeRelease.open_items[0].credited_minor,'0');
     assert.equal(afterRelease.open_items[0].paid_minor,'10800');assert.equal(afterRelease.open_items[0].credited_minor,'1200');assert.equal(afterRelease.balance_sheet.balanced,true);
