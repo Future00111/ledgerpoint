@@ -9,7 +9,7 @@ import {createAccountingRouter} from '../../routes/accountingDocuments';
 import {verifyDraftBody, draftParserErrors} from '../financialDrafts/jsonBoundary';
 
 import {createDocumentIntakeRouter} from '../../routes/documentIntake';
-type ReturnStage = {stage:'track'|'post'|'confirm', documentId:string};
+type ReturnStage = {stage:'track'|'post'|'confirm', documentId:string, returnReference?:string};
 
 export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string, supplierMode = false, returns?:ReturnStage) {
   const start = returns ? (returns.stage === 'post' ? '/supplier-credit-notes/' : '/bills/') + returns.documentId : supplierMode ? '/documents' : '/invoices/new';
@@ -41,7 +41,7 @@ export async function postInvoiceAndCreditFromForms(company:string, customer:str
     app.get('/bundle.js',(_req,res) => res.sendFile(bundle));
     app.get(start,(_req,res) => res.type('html').send(
       '<!doctype html><meta charset="utf-8"><div id="root"></div><script>window.syntheticCompany=' +
-      JSON.stringify({id:company, customer, stage:returns?.stage, name:'Synthetic customer journey',vat_registered:true})+
+      JSON.stringify({id:company, customer, stage:returns?.stage,returnReference:returns?.returnReference, name:'Synthetic customer journey',vat_registered:true})+
       '</script><script src="/bundle.js"></script>'));
     app.post('/result',(req,res) => {
       res.sendStatus(200);

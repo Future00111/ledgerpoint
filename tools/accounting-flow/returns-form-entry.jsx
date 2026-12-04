@@ -29,6 +29,29 @@ async function run() {
     await wait('posted journal', () => find('[data-testid="link-journal"]'));
     return;
   }
+  const reference = window.syntheticCompany.returnReference;
+  if (reference) {
+    const claimRow = () => [...document.querySelectorAll('article[data-testid^="credit-claim-"]')].find(el => el.innerText.includes(reference));
+    if (stage === 'track') {
+      (await wait('open return selector', () => button('Select lines awaiting credit'))).click();
+      (await wait('select purchased line', () => find('input[aria-label^="Select line 1:"]'))).click();
+      await wait('selected quantity', () => document.getElementById('claim-quantity-0'));
+      enter('claim-quantity-0','1');
+      enter('claim-reason','Synthetic unit returned');
+      enter('claim-return-reference',reference);
+      (await wait('track one unit', () => button('Track 1 item'))).click();
+      await wait('reference saved',claimRow);
+    } else {
+      (await wait('review this return', () => claimRow() && button('Review match',claimRow()))).click();
+      (await wait('confirm this return', () => button('Confirm match',claimRow()))).click();
+      await wait('receipt recorded', () => {
+        const row = claimRow();
+        const remaining = [...(row?.querySelectorAll('dt') ?? [])].find(el => el.textContent === 'Still waiting');
+        return remaining?.nextElementSibling?.textContent === '£0.00' && row.innerText.includes('Quantity 1 · Received 1');
+      });
+    }
+    return;
+  }
   if (stage === 'track') {
     (await wait('open selector', () => button('Select lines awaiting credit'))).click();
     for (const [index, description] of ['Brake caliper','Brake caliper surcharge'].entries()) {

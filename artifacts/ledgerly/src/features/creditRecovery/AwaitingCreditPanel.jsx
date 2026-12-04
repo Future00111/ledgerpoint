@@ -88,7 +88,7 @@ function BillCreditTracker({ companyId, doc, children }) {
   const panelRef = useRef(null);
   const scope = useMutationScope();
   const claims = data?.claims ?? [];
-  const lineClaims = new Map(claims.filter(claim => !claim.cancelled).map(claim => [claim.original_line_ref, claim]));
+  const lineClaims = new Map(claims.filter(claim => !claim.cancelled && !claim.cycle_closed && !claim.can_start_next_return).map(claim => [claim.original_line_ref, claim]));
   const selected = lines.filter(line => line.selected && !lineClaims.has(line.original_line_ref));
   const canManage = data?.can_manage === true && !loading;
   const panelId = `awaiting-credits-${doc.id}`;

@@ -72,6 +72,7 @@ export async function installSchema(admin,sql,{includeAmendments=false,includePa
     await admin.query(migrationInputs['operation-recovery']);
     await admin.query(migrationInputs['correction-operation-recovery']);
     await admin.query(migrationInputs['credit-tracking']);
+    await admin.query(migrationInputs['credit-return-cycles']);
     await admin.query(migrationInputs['document-intake']);
     await admin.query(migrationInputs['durable-jobs']);
     await admin.query(migrationInputs['durable-job-execution']);
