@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canWriteDraft, decimal, fail, uuid } from '../financialDrafts/contract';
 import { document, exactFields, hash, scope, transact, type Queryable } from '../accountingDocuments/core';
-import { expectedClaim, creditCandidate, claimProgress } from './domain';
+import { expectedClaim, creditCandidate, claimProgress, quantityText } from './domain';
 import { amendmentHistory, assertUncorrectedOriginal } from '../accountingDocuments/amendments';
 
 type Row = Record<string, any>;
@@ -68,13 +68,26 @@ export async function createClaims(company: string, actor: string, input: unknow
     const seen = new Set<number>(), ids: string[] = [];
     // Existing posted credits must not silently satisfy a newly recorded return.
     const baseline = (await q.query("SELECT id FROM accounting_document_sources WHERE company_id=$1 AND original_id=$2 AND kind='supplier_credit_note' AND status='posted'", [company, bill.id])).rows.map(r => r.id);
+    const priorClaims = await projectClaims(q,company,bill.id,false);
     for (const raw of body.lines) {
       const line = exactFields(raw, ['original_line_ref', 'quantity', 'part_reference', 'job_reference']);
       if (!Number.isInteger(line.original_line_ref) || seen.has(line.original_line_ref)) fail(422, 'LINE_REFERENCE_INVALID');
       seen.add(line.original_line_ref);
       const snapshot = expectedClaim(bill, line.original_line_ref, line.quantity);
-      const existing = await q.query('SELECT id FROM supplier_credit_claims WHERE company_id=$1 AND bill_id=$2 AND original_line_ref=$3 AND NOT cancelled', [company, bill.id, line.original_line_ref]);
-      if (existing.rowCount) fail(409, 'LINE_ALREADY_TRACKED');
+      const prior = priorClaims.filter(c => !c.cancelled && c.original_line_ref === line.original_line_ref);
+      if (prior.length) {
+        if (prior.some(c => c.status !== 'received' || decimal(c.received_quantity,true) !== decimal(c.quantity,true)))
+          fail(409,'LINE_ALREADY_TRACKED');
+        const used = prior.reduce((total,c) => total + decimal(c.quantity,true),0n);
+        if (used + decimal(snapshot.quantity,true) > decimal(bill.source.line_items[line.original_line_ref].quantity,true))
+          fail(422,'CREDIT_CLAIM_QUANTITY_EXCEEDS_ORIGINAL');
+        for (const field of ['net_pence','vat_pence','gross_pence'] as const) {
+          if (prior.reduce((n,c)=>n+BigInt(c.expected[field]),BigInt(snapshot.expected[field])) > BigInt(bill.money.lines[line.original_line_ref][field]))
+            fail(422,'CREDIT_CLAIM_AMOUNT_EXCEEDS_ORIGINAL');
+        }
+        if (!returnReference || prior.some(c => c.return_reference === returnReference)) fail(422,'NEW_RETURN_REFERENCE_REQUIRED');
+        await q.query('UPDATE supplier_credit_claims SET cycle_closed=true WHERE company_id=$1 AND bill_id=$2 AND original_line_ref=$3 AND NOT cancelled AND NOT cycle_closed',[company,bill.id,line.original_line_ref]);
+      }
       const id = randomUUID(); ids.push(id);
       await q.query(`INSERT INTO supplier_credit_claims(id,company_id,bill_id,bill_revision,party_id,original_line_ref,revision,
         quantity,description,expected,reason,return_reference,part_reference,job_reference,returned_on,expected_by,baseline_credit_ids,created_by)
@@ -89,6 +102,7 @@ export async function confirmReceipt(company: string, actor: string, id: string,
   const body = exactFields(input, ['request_id', 'credit_id', 'credit_revision', 'credit_line_ref']);
   return command(company, actor, 'receive', { ...body, claim_id: uuid(id) }, expected, async q => {
     const claim = await claimRow(q, company, id);
+    if (claim.cycle_closed) fail(409,'RETURN_CYCLE_CLOSED');
     if (claim.cancelled) fail(409, 'CLAIM_CANCELLED');
     if (claim.revision !== expected) fail(409, 'REVISION_CONFLICT');
     const bill = await document(q, company, claim.bill_id, true);
@@ -128,12 +142,17 @@ export async function listClaims(company: string, actor: string, billId?: string
   return transact(async q => {
     await scope(q, company, actor);
     const role = (await q.query('SELECT role FROM company_users WHERE company_id=$1 AND user_id=$2', [company, actor])).rows[0].role;
+    const canManage = canWriteDraft(role,true);
+    return {can_manage:canManage, claims:await projectClaims(q,company,billId,canManage)};
+  }, true);
+}
+async function projectClaims(q:Queryable, company:string, billId:string|undefined, canManage:boolean) {
     const rows = (await q.query(`SELECT c.*, to_char(c.returned_on,'YYYY-MM-DD') returned_on, to_char(c.expected_by,'YYYY-MM-DD') expected_by,
       b.number bill_number, p.name party_name FROM supplier_credit_claims c
       JOIN accounting_document_sources b ON b.company_id=c.company_id AND b.id=c.bill_id
       JOIN suppliers p ON p.company_id=c.company_id AND p.id=c.party_id
       WHERE c.company_id=$1 AND ($2::uuid IS NULL OR c.bill_id=$2) ORDER BY c.created_at DESC,c.id`, [company, billId ?? null])).rows;
-    const claims = [];
+    const claims: Row[] = [];
     for (const claim of rows) {
       const bill = await document(q, company, claim.bill_id);
       // Immutable source revisions do not advance with financial corrections. Read
@@ -151,10 +170,10 @@ export async function listClaims(company: string, actor: string, billId?: string
           const allocation = allocations.find(r => r.credit_id === credit.id && r.credit_line_ref === index);
           if (allocation?.claim_id === claim.id) receipts.push({ ...allocation, number: credit.number,
             active: active && credit.revision === allocation.credit_revision && creditCandidate(claim, credit, index) });
-          if (claim.cancelled || allocation || claim.baseline_credit_ids.includes(credit.id) || !creditCandidate(claim, credit, index) || (credit.status==='posted' && !active)) continue;
+          if (claim.cycle_closed || claim.cancelled || allocation || claim.baseline_credit_ids.includes(credit.id) || !creditCandidate(claim, credit, index) || (credit.status==='posted' && !active)) continue;
           candidates.push({ credit_id: credit.id, credit_revision: credit.revision, credit_line_ref: index, number: credit.number,
             status: credit.status, quantity: credit.source.line_items[index].quantity, money: credit.money.lines[index],
-            can_confirm: active && canWriteDraft(role, true) });
+            can_confirm: active && canManage });
         }
       }
       const progress = claimProgress(claim.expected, receipts);
@@ -162,8 +181,25 @@ export async function listClaims(company: string, actor: string, billId?: string
       // credit can still be partial by value. Excess quantity needs review.
       const receivedUnits = receipts.filter(r => r.active).reduce((n, r) => n + decimal(r.quantity, true), 0n);
       if (!originalActive || receivedUnits > decimal(claim.quantity, true)) progress.status = 'needs_review';
-      claims.push({ ...claim, ...progress, candidates, receipts });
+      claims.push({ ...claim, ...progress, candidates, receipts, purchasedUnits:originalActive ? decimal(history.current.source.line_items[claim.original_line_ref].quantity,true) : 0n });
     }
-    return { can_manage: canWriteDraft(role, true), claims };
-  }, true);
+    const groups = new Map<string,Row[]>();
+    for (const claim of claims.filter(c => !c.cancelled)) {
+      const key = claim.bill_id + ':' + claim.original_line_ref;
+      const group = groups.get(key) ?? [];
+      group.push(claim);
+      groups.set(key,group);
+    }
+    for (const group of groups.values()) {
+      const used = group.reduce((n,c) => n + decimal(c.quantity,true),0n);
+      const fullyReceived = group.every(c => c.status === 'received' && decimal(c.received_quantity,true) === decimal(c.quantity,true));
+      // Cancelling a successor leaves the preceding completed cycle closed.
+      // That history still consumes its original units when a new cycle starts.
+      const latest = group.find(claim => !claim.cycle_closed) ?? group[0];
+      for (const claim of group) {
+        claim.can_start_next_return = fullyReceived && claim === latest && used < claim.purchasedUnits;
+        if (claim.can_start_next_return) claim.next_return_quantity = quantityText(claim.purchasedUnits - used);
+      }
+    }
+    return claims.map(({purchasedUnits,...claim}) => claim);
 }

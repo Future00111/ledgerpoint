@@ -35,7 +35,7 @@ function checkedMoney(value: unknown, code = "CREDIT_CLAIM_MONEY_INVALID"): Clai
 }
 
 const sameMoney = (left: ClaimMoney, right: ClaimMoney) => moneyFields.every(field => left[field] === right[field]);
-const quantityText = (scaled: bigint) => {
+export const quantityText = (scaled: bigint) => {
   const fraction = (scaled % 10000n).toString().padStart(4, "0").replace(/0+$/, "");
   return `${scaled / 10000n}${fraction ? `.${fraction}` : ""}`;
 };
