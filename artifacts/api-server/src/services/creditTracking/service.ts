@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { canWriteDraft, decimal, fail, uuid } from '../financialDrafts/contract';
 import { document, exactFields, hash, scope, transact, type Queryable } from '../accountingDocuments/core';
-import { expectedClaim, creditCandidate, claimProgress, quantityText } from './domain';
+import { expectedClaim, creditCandidate, claimProgress, quantityText, type ClaimReceipt } from './domain';
+import { ordinarySupplierCreditReversals } from '../accountingDocuments/supplierCreditReversal';
 import { amendmentHistory, assertUncorrectedOriginal } from '../accountingDocuments/amendments';
 
 type Row = Record<string, any>;
@@ -99,10 +100,11 @@ export async function createClaims(company: string, actor: string, input: unknow
   }, hook);
 }
 export async function confirmReceipt(company: string, actor: string, id: string, expected: string, input: unknown, hook?: TestHook) {
-  const body = exactFields(input, ['request_id', 'credit_id', 'credit_revision', 'credit_line_ref']);
+  const body = exactFields(input, ['request_id', 'credit_id', 'credit_revision', 'credit_line_ref', 'replaces_receipt_id']);
   return command(company, actor, 'receive', { ...body, claim_id: uuid(id) }, expected, async q => {
     const claim = await claimRow(q, company, id);
-    if (claim.cycle_closed) fail(409,'RETURN_CYCLE_CLOSED');
+    const replaces = body.replaces_receipt_id === undefined ? null : uuid(body.replaces_receipt_id);
+    if (claim.cycle_closed && !replaces) fail(409,'RETURN_CYCLE_CLOSED');
     if (claim.cancelled) fail(409, 'CLAIM_CANCELLED');
     if (claim.revision !== expected) fail(409, 'REVISION_CONFLICT');
     const bill = await document(q, company, claim.bill_id, true);
@@ -115,12 +117,18 @@ export async function confirmReceipt(company: string, actor: string, id: string,
     if (claim.baseline_credit_ids.includes(credit.id)) fail(409, 'CREDIT_PREDATES_CLAIM');
     const duplicate = await q.query('SELECT id FROM supplier_credit_receipts WHERE company_id=$1 AND credit_id=$2 AND credit_line_ref=$3', [company, credit.id, body.credit_line_ref]);
     if (duplicate.rowCount) fail(409, 'CREDIT_ALREADY_RECEIVED');
+    // The company lock covers the fresh reversal, candidate and receipt reads.
+    const [review] = await projectClaims(q,company,claim.bill_id,true,claim.id);
+    const eligible = review?.candidates.some((candidate:Row) => candidate.can_confirm &&
+      candidate.credit_id === credit.id && candidate.credit_line_ref === body.credit_line_ref &&
+      (candidate.replaces_receipt_id ?? null) === replaces);
+    if (!eligible) fail(409,'CREDIT_MATCH_INVALID');
     const money = credit.money.lines[body.credit_line_ref], quantity = credit.source.line_items[body.credit_line_ref].quantity;
     // Validate the persisted receipt snapshot using the same pure projection.
     claimProgress(claim.expected, [{ money, quantity, active: true }]);
     const revision = randomUUID();
-    await q.query(`INSERT INTO supplier_credit_receipts(id,company_id,claim_id,credit_id,credit_revision,credit_line_ref,quantity,money,confirmed_by)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [randomUUID(), company, id, credit.id, credit.revision, body.credit_line_ref, quantity, money, actor]);
+    await q.query(`INSERT INTO supplier_credit_receipts(id,company_id,claim_id,credit_id,credit_revision,credit_line_ref,quantity,money,confirmed_by,replaces_receipt_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [randomUUID(), company, id, credit.id, credit.revision, body.credit_line_ref, quantity, money, actor, replaces]);
     await q.query('UPDATE supplier_credit_claims SET revision=$3 WHERE company_id=$1 AND id=$2', [company, id, revision]);
     return { result: { claim_id: id, revision }, ids: [id] };
   }, hook);
@@ -146,12 +154,12 @@ export async function listClaims(company: string, actor: string, billId?: string
     return {can_manage:canManage, claims:await projectClaims(q,company,billId,canManage)};
   }, true);
 }
-async function projectClaims(q:Queryable, company:string, billId:string|undefined, canManage:boolean) {
+async function projectClaims(q:Queryable, company:string, billId:string|undefined, canManage:boolean, claimId?:string) {
     const rows = (await q.query(`SELECT c.*, to_char(c.returned_on,'YYYY-MM-DD') returned_on, to_char(c.expected_by,'YYYY-MM-DD') expected_by,
       b.number bill_number, p.name party_name FROM supplier_credit_claims c
       JOIN accounting_document_sources b ON b.company_id=c.company_id AND b.id=c.bill_id
       JOIN suppliers p ON p.company_id=c.company_id AND p.id=c.party_id
-      WHERE c.company_id=$1 AND ($2::uuid IS NULL OR c.bill_id=$2) ORDER BY c.created_at DESC,c.id`, [company, billId ?? null])).rows;
+      WHERE c.company_id=$1 AND ($2::uuid IS NULL OR c.bill_id=$2) AND ($3::uuid IS NULL OR c.id=$3) ORDER BY c.created_at DESC,c.id`, [company, billId ?? null, claimId ?? null])).rows;
     const claims: Row[] = [];
     for (const claim of rows) {
       const bill = await document(q, company, claim.bill_id);
@@ -162,15 +170,22 @@ async function projectClaims(q:Queryable, company:string, billId:string|undefine
       const originalActive = history.head_revision === claim.bill_revision && await liveJournal(q, company, bill);
       const credits = (await q.query("SELECT * FROM accounting_document_sources WHERE company_id=$1 AND original_id=$2 AND kind='supplier_credit_note' ORDER BY created_at,id", [company, claim.bill_id])).rows;
       const allocations = (await q.query('SELECT * FROM supplier_credit_receipts WHERE company_id=$1 AND credit_id=ANY($2::uuid[])', [company, credits.map(r => r.id)])).rows;
-      const receipts = [], candidates = [];
+      const receipts:(Row & ClaimReceipt)[] = [], candidates:Row[] = [];
       for (const credit of credits) {
         const creditHistory = await amendmentHistory(q, company, credit);
         const active = originalActive && creditHistory.rows.length === 0 && await liveJournal(q, company, credit);
         for (let index = 0; index < credit.source.line_items.length; index++) {
           const allocation = allocations.find(r => r.credit_id === credit.id && r.credit_line_ref === index);
-          if (allocation?.claim_id === claim.id) receipts.push({ ...allocation, number: credit.number,
-            active: active && credit.revision === allocation.credit_revision && creditCandidate(claim, credit, index) });
-          if (claim.cycle_closed || claim.cancelled || allocation || claim.baseline_credit_ids.includes(credit.id) || !creditCandidate(claim, credit, index) || (credit.status==='posted' && !active)) continue;
+          if (allocation?.claim_id === claim.id) {
+            const [reversal] = active ? [] : await ordinarySupplierCreditReversals(q,company,credit);
+            const superseded = allocations.some(r => r.replaces_receipt_id === allocation.id);
+            const prior = allocations.find(r => r.id === allocation.replaces_receipt_id);
+            receipts.push({ ...allocation, money:allocation.money, quantity:allocation.quantity, number:credit.number, reversal_journal_id:reversal?.journal_id,
+              replaced:Boolean(reversal && superseded), replaces_credit_id:prior?.credit_id,
+              replaces_credit_number:credits.find(c => c.id === prior?.credit_id)?.number,
+              active:active && credit.revision === allocation.credit_revision && creditCandidate(claim, credit, index) });
+          }
+          if (claim.cancelled || allocation || claim.baseline_credit_ids.includes(credit.id) || !creditCandidate(claim, credit, index) || (credit.status==='posted' && !active)) continue;
           candidates.push({ credit_id: credit.id, credit_revision: credit.revision, credit_line_ref: index, number: credit.number,
             status: credit.status, quantity: credit.source.line_items[index].quantity, money: credit.money.lines[index],
             can_confirm: active && canManage });
@@ -181,7 +196,28 @@ async function projectClaims(q:Queryable, company:string, billId:string|undefine
       // credit can still be partial by value. Excess quantity needs review.
       const receivedUnits = receipts.filter(r => r.active).reduce((n, r) => n + decimal(r.quantity, true), 0n);
       if (!originalActive || receivedUnits > decimal(claim.quantity, true)) progress.status = 'needs_review';
-      claims.push({ ...claim, ...progress, candidates, receipts, purchasedUnits:originalActive ? decimal(history.current.source.line_items[claim.original_line_ref].quantity,true) : 0n });
+      const reversed = receipts.filter(r => r.reversal_journal_id && !r.replaced);
+      const matches = [];
+      for (const candidate of candidates) {
+        if (reversed.length) {
+          // A normal confirmation must never silently replace a reversed receipt.
+          for (const receipt of reversed) {
+            if (candidate.status !== 'posted' || decimal(candidate.quantity,true) !== decimal(receipt.quantity,true) ||
+                !(['net_pence','vat_pence','gross_pence'] as const).every(k => candidate.money[k] === receipt.money[k])) continue;
+            const credit = credits.find(c => c.id === candidate.credit_id)!;
+            const later = await q.query(`SELECT 1 FROM canonical_journal_entries posted
+              JOIN canonical_journal_entries reversed ON reversed.company_id=posted.company_id
+              WHERE posted.company_id=$1 AND posted.id=$2 AND reversed.id=$3
+              AND posted.created_at>reversed.created_at AND posted.posting_date>=reversed.posting_date`,
+              [company,credit.journal_id,receipt.reversal_journal_id]);
+            if (later.rowCount) matches.push({...candidate,replaces_receipt_id:receipt.id,
+              replaces_credit_id:receipt.credit_id,replaces_credit_number:receipt.number});
+          }
+        } else if (!claim.cycle_closed && !(progress.status === 'received' && receivedUnits === decimal(claim.quantity,true))) {
+          matches.push(candidate);
+        }
+      }
+      claims.push({ ...claim, ...progress, candidates:matches, receipts:receipts.map(({replaced,...receipt}) => receipt), purchasedUnits:originalActive ? decimal(history.current.source.line_items[claim.original_line_ref].quantity,true) : 0n });
     }
     const groups = new Map<string,Row[]>();
     for (const claim of claims.filter(c => !c.cancelled)) {

@@ -1452,24 +1452,72 @@ test('two units on one bill line retain separate return references and receipts'
   assert.equal((await claimsFor(f,bill)).length,2);
   assert.equal(await journals(),baseline+2);
 
-  // Observe a native journal reversal without representing it as a supplier credit
-  // document operation. A reversed historical return must not absorb the other receipt.
-  const [firstCredit, secondCredit] = expected.map(([,id]) => id);
-  await reverseTrackingFixture(f,{id:firstCredit});
-  const reversedHistory = await claimsFor(f,bill);
-  const first = reversedHistory.find((c:any) => c.return_reference === 'RETURN-001');
-  const second = reversedHistory.find((c:any) => c.return_reference === 'RETURN-002');
-  assert.equal(first.status,'needs_review');
-  assert.equal(first.remaining.gross_pence,'12000');
-  assert.deepEqual(first.receipts.map((r:any)=>[r.credit_id,r.active]),[[firstCredit,false]]);
+  const [firstCredit,secondCredit]=expected.map(([,id])=>id);
+  const browser=(stage:'post'|'reverse'|'replace',documentId:string)=>
+    postInvoiceAndCreditFromForms(f.company,f.supplier,actor,true,{stage,documentId,returnReference:'RETURN-001'});
+  const history=async()=>{
+    const claims=await claimsFor(f,bill);
+    return ['RETURN-001','RETURN-002'].map(ref=>claims.find((c:any)=>c.return_reference===ref));
+  };
+  const checkBalance=async(due:string,vat:string,to='2026-10-31')=>{
+    const result=await reports(f.company,actor,'2026-10-01',to);
+    assert.equal(result.open_items.find((r:any)=>r.id===bill.id).open_minor,due);
+    assert.equal(result.party_balances.find((r:any)=>r.party_id===f.supplier).balance_minor,due);
+    assert.equal(result.vat.box4_pence,vat);
+    assert.equal(result.balance_sheet.balanced,true);
+  };
+  const [,untouched]=await history();
+  await checkBalance('0','0');
+  await browser('reverse',firstCredit);
+  const [reversed,second]=await history();
+  assert.equal(reversed.status,'needs_review');
+  assert.equal(reversed.remaining.gross_pence,'12000');
+  assert.deepEqual(reversed.receipts.map((r:any)=>[r.credit_id,r.active]),[[firstCredit,false]]);
+  assert.ok(reversed.receipts[0].reversal_journal_id);
+  assert.deepEqual(second.receipts,untouched.receipts);
   assert.equal(second.status,'received');
-  assert.equal(second.remaining.gross_pence,'0');
-  assert.deepEqual(second.receipts.map((r:any)=>[r.credit_id,r.active]),[[secondCredit,true]]);
-  assert.ok(reversedHistory.every((c:any)=>!c.can_start_next_return));
-  const otherCredit = (await request(f.company,'/accounting-documents/'+secondCredit)).data;
-  const mismatched = await request(f.company,`/credit-claims/${first.id}/receipts`,'POST',receiptIntent(otherCredit),first.revision);
-  assert.equal(mismatched.error.code,'RETURN_CYCLE_CLOSED');
+  await checkBalance('12000','2000');
   assert.equal(await journals(),baseline+3);
+  const replacement=await creditDoc(f,bill,'1','2026-10-23');
+  await browser('post',replacement.id);
+  await post(f,replacement); // Same saved draft, retried after posting.
+  assert.equal(await journals(),baseline+4);
+  await checkBalance('0','0');
+  const creditCount=async()=>Number((await admin.query("SELECT count(*) AS n FROM accounting_document_sources WHERE company_id=$1 AND original_id=$2 AND kind='supplier_credit_note'",[f.company,bill.id])).rows[0].n);
+  assert.equal(await creditCount(),3);
+  const posted=await accountingSnapshot(f,bill);
+  const wrongReturn=await request(f.company,`/credit-claims/${second.id}/receipts`,'POST',
+    {...receiptIntent(replacement),replaces_receipt_id:reversed.receipts[0].id},second.revision);
+  assert.equal(wrongReturn.error.code,'CREDIT_MATCH_INVALID');
+  const unbound=await request(f.company,`/credit-claims/${reversed.id}/receipts`,'POST',receiptIntent(replacement),reversed.revision);
+  assert.equal(unbound.error.code,'RETURN_CYCLE_CLOSED');
+  await browser('replace',bill.id);
+  const [matched,unchanged]=await history();
+  assert.equal(matched.status,'received');
+  assert.equal(matched.remaining.gross_pence,'0');
+  const originalReceipt=matched.receipts.find((r:any)=>r.credit_id===firstCredit);
+  for (const key of ['id','credit_id','claim_id','money','quantity','active','reversal_journal_id'])
+    assert.deepEqual(originalReceipt[key],reversed.receipts[0][key]);
+  const received=matched.receipts.find((r:any)=>r.credit_id===replacement.id);
+  assert.ok(received.active);
+  assert.equal(received.replaces_receipt_id,reversed.receipts[0].id);
+  assert.equal(matched.receipts.length,2);
+  assert.equal(unchanged.revision,untouched.revision);
+  assert.deepEqual(unchanged.receipts,untouched.receipts);
+  assert.deepEqual(unchanged.remaining,untouched.remaining);
+  assert.equal(unchanged.receipts[0].credit_id,secondCredit);
+  const replay=await admin.query("SELECT request_id FROM supplier_credit_claim_commands WHERE company_id=$1 AND action='receive' AND claim_ids @> $2::jsonb ORDER BY created_at DESC LIMIT 1",[f.company,JSON.stringify([matched.id])]);
+  const body={...receiptIntent(replacement),request_id:replay.rows[0].request_id,replaces_receipt_id:reversed.receipts[0].id};
+  const retried=await request(f.company,`/credit-claims/${matched.id}/receipts`,'POST',body,reversed.revision);
+  assert.equal(retried.status,200,JSON.stringify(retried));
+  assert.deepEqual((await history())[0].receipts,matched.receipts);
+  assert.equal(await journals(),baseline+4);
+  assert.equal(await creditCount(),3);
+  assert.deepEqual(await accountingSnapshot(f,bill),posted);
+  await checkBalance('0','0','2026-10-21');
+  await checkBalance('12000','2000','2026-10-22');
+  await checkBalance('0','0','2026-10-23');
+
 });
 
 test('cancelling an uncredited successor releases only its unclaimed fractional units',async()=>{
@@ -1763,6 +1811,12 @@ test('paid supplier and customer credits atomically release allocations, preserv
     assert.equal((await commitPaidCredit(f.company,actor,credit.id,credit.revision,body)).status,'duplicate');
     await assert.rejects(()=>commitPaidCredit(f.company,actor,credit.id,credit.revision,{...body,reason:'Changed'}),(e:any)=>e.code==='IDEMPOTENCY_CONFLICT');
     assert.equal(await journalCount(),n+2);assert.equal(await admissionCount(),admissionsBefore);
+    if(kind==='purchase_bill') {
+      const reversed=await request(f.company,'/accounting-documents/'+credit.id+'/supplier-credit-reversals','POST',
+        {request_id:randomUUID(),date:'2026-10-23',reason:'Refused cash-dependent reversal'},credit.revision);
+      assert.equal(reversed.error.code,'SUPPLIER_CREDIT_REVERSAL_UNSUPPORTED');
+      assert.equal(await journalCount(),n+2);
+    }
     const beforeRelease=await reports(f.company,actor,'2026-10-01','2026-10-21'),afterRelease=await reports(f.company,actor,'2026-10-01','2026-10-22');
     assert.equal(beforeRelease.open_items[0].paid_minor,'12000');assert.equal(beforeRelease.open_items[0].credited_minor,'0');
     assert.equal(afterRelease.open_items[0].paid_minor,'10800');assert.equal(afterRelease.open_items[0].credited_minor,'1200');assert.equal(afterRelease.balance_sheet.balanced,true);
@@ -2819,4 +2873,34 @@ test('supplier inbox forms retain both original files and post a £12 credit aga
   const item = report.open_items.find((row:any)=>row.id===ids.invoice);
   assert.deepEqual([item.gross_minor,item.credited_minor,item.open_minor],['12000','1200','10800']);
   assert.equal(report.vat.box4_pence,'1800');
+});
+
+test('ordinary supplier-credit reversal enforces authority, period, atomicity, retry identity and replacement chronology',async()=>{
+  const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier));
+  await post(f,bill);
+  const credit=await creditDoc(f,bill,'1');
+  await post(f,credit);
+  const path='/accounting-documents/'+credit.id+'/supplier-credit-reversals';
+  const intent={request_id:randomUUID(),date:'2026-10-23',reason:'Supplier withdrew original credit'};
+  const run=(body=intent,revision=credit.revision,user=actor)=>request(f.company,path,'POST',body,revision,user);
+  const journalCount=async()=>Number((await admin.query('SELECT count(*) n FROM canonical_journal_entries WHERE company_id=$1',[f.company])).rows[0].n);
+  const baseline=await journalCount();
+  assert.equal((await run(intent,credit.revision,readOnly)).status,403);
+  assert.equal((await run(intent,randomUUID())).error.code,'REVISION_CONFLICT');
+  assert.equal((await run({...intent,date:'2027-01-01'})).error.code,'PERIOD_NOT_WRITABLE');
+  failNext=true;
+  try { assert.equal((await run()).status,500); } finally { failNext=false; }
+  assert.equal(await journalCount(),baseline);
+  const [one,two]=await Promise.all([run(),run()]);
+  assert.equal(one.status,200,JSON.stringify(one));
+  assert.equal(two.status,200,JSON.stringify(two));
+  assert.deepEqual([one.data.status,two.data.status].sort(),['duplicate','posted']);
+  assert.equal(one.data.reversal_journal_id,two.data.reversal_journal_id);
+  assert.equal((await run({...intent,reason:'Different intent'})).error.code,'IDEMPOTENCY_CONFLICT');
+  assert.equal(await journalCount(),baseline+1);
+  const priorDate='2026-10-22';
+  const backdated=await request(f.company,'/accounting-documents','POST',{kind:'supplier_credit_note',
+    source:{...credit.source,invoice_number:'SYN-'+randomUUID(),issue_date:priorDate,due_date:priorDate},
+    original_id:bill.id,reason:'Replacement',adjustment_method:'offset_outstanding',effective_adjustment_date:priorDate,original_line_refs:[0]});
+  assert.equal(backdated.error.code,'DATE_PRECEDES_SETTLEMENT_ACTIVITY');
 });

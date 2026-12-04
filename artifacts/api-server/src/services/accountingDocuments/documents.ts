@@ -1,3 +1,4 @@
+import { supplierCreditReversalView } from './supplierCreditReversal';
 import { hasConditionalCreditAuthority } from './paidCredit';
 import type { DatabaseTransaction } from '../accounting/canonicalPosting';
 import { assertNoConditionalCredit, validateConditionalDraft } from './conditionalDiscount';
@@ -229,7 +230,7 @@ export async function getDocument(company:string,actor:string,id:string) {
     }
     const row=await document(q,company,id);
     const p=await q.query(`SELECT name FROM ${sales(row.kind)?"customers":"suppliers"} WHERE id=$1 AND company_id=$2`,[row.party_id,company]);
-    return {...(await amendmentHistory(q,company,row)).current,party_name:p.rows[0]?.name??""};
+    return {...(await amendmentHistory(q,company,row)).current,party_name:p.rows[0]?.name??"",...await supplierCreditReversalView(q,company,actor,row)};
   },true);
 }
 export async function listDocuments(company:string,actor:string,kind:Kind) {

@@ -1,3 +1,4 @@
+import { reverseSupplierCredit } from '../services/accountingDocuments/supplierCreditReversal';
 import { captureConditionalEvidence, getConditionalEvidence, observeConditionalOriginal } from '../services/accountingDocuments/conditionalDiscount';
 import { reviewCommercialCredit, commitCommercialCredit, recoverCommercialCredit, reviewPaidCredit, commitPaidCredit, reviewPublicConditionalCredit, commitCurrentConditionalDiscount, recoverCurrentConditionalDiscount } from '../services/accountingDocuments/paidCredit';
 import { conditionalCompensationContext,reviewConditionalCompensation,recoverConditionalCompensation,commitConditionalCompensation } from '../services/accountingDocuments/conditionalCompensation';
@@ -130,6 +131,10 @@ export function createAccountingRouter(auth:RequestHandler=requireAuth,testPostH
   router.get("/accounting-documents/:id",async(req,res)=>{
     const {company,actor,id}=ids(req);
     res.json({data:await getDocument(company,actor,id)});
+  });
+  router.post('/accounting-documents/:id/supplier-credit-reversals',async(req,res)=>{
+    const {company,actor,id}=ids(req);
+    res.json({data:await reverseSupplierCredit(company,actor,id,revision(req),req.body,testPostHook)});
   });
   router.get('/accounting-documents/:id/correction-context',async(req,res)=>{
     const {company,actor,id}=ids(req);res.json({data:await correctionContext(company,actor,id)});
