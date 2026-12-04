@@ -1395,6 +1395,35 @@ test('a reduced-price credit leaves value outstanding and never satisfies a sepa
   assert.deepEqual(await accountingSnapshot(f,bill),before);
 });
 
+test('supplier returns browser tracks separate lines, posts the partial credit and confirms only the caliper',async()=>{
+  const f=await fixture(),bill=await create(f,'purchase_bill',{...source(f.supplier),line_items:[
+    {...source(f.supplier).line_items[0],description:'Brake caliper'},
+    {description:'Brake caliper surcharge',quantity:'1',unit_price:'24',tax_code:'STANDARD_20'}]});await post(f,bill);
+  const browser = (stage:'track'|'post'|'confirm',documentId:string) =>
+    postInvoiceAndCreditFromForms(f.company,f.supplier,actor,true,{stage,documentId});
+  const journalCount = async () => (await admin.query(
+    'SELECT count(*)::int AS n FROM canonical_journal_entries WHERE company_id=$1',[f.company])).rows[0].n;
+  const afterBill = await journalCount();
+  const beforeClaims = await accountingSnapshot(f,bill);
+  await browser('track',bill.id);
+  assert.deepEqual(await accountingSnapshot(f,bill),beforeClaims);
+  assert.equal(await journalCount(),afterBill);
+  const [part,surcharge] = (await claimsFor(f,bill)).sort((a:any,b:any)=>a.original_line_ref-b.original_line_ref);
+  const credit=await create(f,'supplier_credit_note',{...bill.source,invoice_number:'PARTIAL-'+randomUUID(),line_items:[{...bill.source.line_items[0],unit_price:'90'}]},
+    {original_id:bill.id,reason:'Partial value credited',adjustment_method:'offset_outstanding',effective_adjustment_date:'2026-10-21',original_line_refs:[0]});await browser('post',credit.id);
+  assert.equal(await journalCount(),afterBill+1);
+  const before=await accountingSnapshot(f,bill);
+  await browser('confirm',bill.id);
+  const claims=await claimsFor(f,bill),result=claims.find(c=>c.id===part.id),unmatched=claims.find(c=>c.id===surcharge.id);
+  assert.equal(await journalCount(),afterBill+1);
+  assert.equal(result.receipts.length,1);
+  assert.equal(result.status,'partial');assert.equal(result.received_quantity,'1');
+  assert.deepEqual(result.remaining,{net_pence:'2500',vat_pence:'500',gross_pence:'3000'});
+  assert.equal(unmatched.status,'awaiting');assert.equal(unmatched.remaining.gross_pence,'2400');
+  assert.equal(unmatched.receipts.length,0);assert.equal(unmatched.candidates.length,0);
+  assert.deepEqual(await accountingSnapshot(f,bill),before);
+});
+
 test('historical posted credits are excluded, drafts require posting, and multiple confirmed partial credits complete a claim',async()=>{
   const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier));await post(f,bill);
   const historical=await creditDoc(f,bill,'0.1');await post(f,historical);
