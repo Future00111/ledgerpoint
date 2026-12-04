@@ -997,7 +997,8 @@ test("a fresh pay creation receipt lookup resolves only the original preparer's 
   assert.equal((await payCreationAudits(f.company)).length,1);
   await admin.query('DELETE FROM public.employee_pay_records WHERE company_id=$1 AND id=$2',[f.company,body.id]);
   assert.deepEqual(JSON.parse((await receipt(f.company,actor)).body),{id:body.id,status:'unconfirmed'});
-  assert.equal((await request('/'+f.company+'/members/'+actor,'DELETE',undefined,f.owner)).status,200);
+  assert.equal((await withDisposableDeletePrivileges(['company_users'], () =>
+    request('/'+f.company+'/members/'+actor,'DELETE',undefined,f.owner))).status,200);
   assert.equal((await receipt(f.company,actor)).status,403);
 });
 
