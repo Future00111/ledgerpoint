@@ -34,7 +34,7 @@ import { queryAdapter } from "../services/accountingDocuments/core";
 import { auditSpecializedMembershipChange, auditSpecializedMembershipChanges } from "../services/payroll/access/membershipAudit";
 import { SensitiveAccessError } from "../services/payroll/access/boundary";
 import { readSpecialistAccessHistory } from "../services/payroll/access/membershipHistory";
-import { readPayRecord, createPayRecord, exportPayRecord } from "../services/payroll/access/payRecord";
+import { readPayCreationReceipt, readPayRecord, createPayRecord, exportPayRecord } from "../services/payroll/access/payRecord";
 import { readDraftRevision } from "../services/payroll/revisions/readDraftRevision";
 import { readEmployeeBankDetails } from "../services/payroll/access/bankDetails";
 import { readPersonalTaxPreparation, createPersonalTaxPreparation, exportPersonalTaxPreparation } from "../services/tax/access/preparationRecord";
@@ -189,6 +189,17 @@ router.post("/:id/payroll-pay-records", async (req: Request, res: Response) => {
     res.status(result.status === "created" ? 201 : 200).json(result);
   } catch (error) {
     companyError(req, res, error, "payroll pay record create error");
+  }
+});
+
+router.get("/:id/payroll-pay-records/:recordId/creation-receipt", async (req: Request, res: Response) => {
+  try {
+    if (Object.keys(req.query).length > 0) throw new SensitiveAccessError("SENSITIVE_REQUEST_INVALID");
+    const { userId } = req as AuthenticatedRequest;
+    const record = await readPayCreationReceipt(req.params["id"] as string, userId, req.params["recordId"] as string);
+    res.json(record);
+  } catch (error) {
+    companyError(req, res, error, "payroll pay creation receipt read error");
   }
 });
 
