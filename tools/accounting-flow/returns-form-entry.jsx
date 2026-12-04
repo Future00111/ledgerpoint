@@ -35,9 +35,18 @@ async function run() {
     if (stage === 'track') {
       (await wait('open return selector', () => button('Select lines awaiting credit'))).click();
       (await wait('select purchased line', () => find('input[aria-label^="Select line 1:"]'))).click();
-      await wait('selected quantity', () => document.getElementById('claim-quantity-0'));
-      enter('claim-quantity-0','1');
+      const quantity = await wait('selected quantity', () => document.getElementById('claim-quantity-0'));
       enter('claim-reason','Synthetic unit returned');
+      if (reference === 'RETURN-002') {
+        if (quantity.value !== '1') throw Error('Second return must default to the one unclaimed unit');
+        const returnRef = document.getElementById('claim-return-reference');
+        if (!returnRef.required || button('Track 1 item')) throw Error('Second return requires a new reference');
+        enter('claim-return-reference','RETURN-001');
+        if (button('Track 1 item')) throw Error('Prior return reference allowed');
+      } else {
+        if (quantity.value !== '2') throw Error('First return must offer both purchased units');
+        enter('claim-quantity-0','1');
+      }
       enter('claim-return-reference',reference);
       (await wait('track one unit', () => button('Track 1 item'))).click();
       await wait('reference saved',claimRow);

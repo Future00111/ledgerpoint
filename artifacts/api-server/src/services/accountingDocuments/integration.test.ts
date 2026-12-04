@@ -1451,6 +1451,50 @@ test('two units on one bill line retain separate return references and receipts'
   assert.equal(extra.status,422);
   assert.equal((await claimsFor(f,bill)).length,2);
   assert.equal(await journals(),baseline+2);
+
+  // Observe a native journal reversal without representing it as a supplier credit
+  // document operation. A reversed historical return must not absorb the other receipt.
+  const [firstCredit, secondCredit] = expected.map(([,id]) => id);
+  await reverseTrackingFixture(f,{id:firstCredit});
+  const reversedHistory = await claimsFor(f,bill);
+  const first = reversedHistory.find((c:any) => c.return_reference === 'RETURN-001');
+  const second = reversedHistory.find((c:any) => c.return_reference === 'RETURN-002');
+  assert.equal(first.status,'needs_review');
+  assert.equal(first.remaining.gross_pence,'12000');
+  assert.deepEqual(first.receipts.map((r:any)=>[r.credit_id,r.active]),[[firstCredit,false]]);
+  assert.equal(second.status,'received');
+  assert.equal(second.remaining.gross_pence,'0');
+  assert.deepEqual(second.receipts.map((r:any)=>[r.credit_id,r.active]),[[secondCredit,true]]);
+  assert.ok(reversedHistory.every((c:any)=>!c.can_start_next_return));
+  const otherCredit = (await request(f.company,'/accounting-documents/'+secondCredit)).data;
+  const mismatched = await request(f.company,`/credit-claims/${first.id}/receipts`,'POST',receiptIntent(otherCredit),first.revision);
+  assert.equal(mismatched.error.code,'RETURN_CYCLE_CLOSED');
+  assert.equal(await journals(),baseline+3);
+});
+
+test('cancelling an uncredited successor releases only its unclaimed fractional units',async()=>{
+  const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier,'120','2'));
+  await post(f,bill);
+  const intent=(quantity:string,reference:string)=>({...claimIntent(bill,[{original_line_ref:0,quantity,part_reference:'',job_reference:''}]),return_reference:reference});
+  const [first]=await track(f,bill,intent('0.75','RETURN-FIRST'));
+  const credit=await creditDoc(f,bill,'0.75');await post(f,credit);
+  assert.equal((await request(f.company,`/credit-claims/${first.id}/receipts`,'POST',receiptIntent(credit),first.revision)).status,200);
+  for (const duplicate of ['', ' RETURN-FIRST ']) {
+    const rejected=await request(f.company,'/credit-claims','POST',intent('1.25',duplicate));
+    assert.equal(rejected.error.code,'NEW_RETURN_REFERENCE_REQUIRED');
+  }
+  const snapshot=await accountingSnapshot(f,bill);
+  const [next]=await track(f,bill,intent('1.25','RETURN-CANCELLED'));
+  assert.equal((await request(f.company,`/credit-claims/${next.id}/cancel`,'POST',{request_id:randomUUID()},next.revision)).status,200);
+  const history=await claimsFor(f,bill);
+  const completed=history.find((claim:any)=>claim.id===first.id);
+  assert.equal(completed.can_start_next_return,true);
+  assert.equal(completed.next_return_quantity,'1.25');
+  assert.equal(history.find((claim:any)=>claim.id===next.id).cancelled,true);
+  const beyond=await request(f.company,'/credit-claims','POST',intent('1.2501','RETURN-NEW'));
+  assert.equal(beyond.error.code,'CREDIT_CLAIM_QUANTITY_EXCEEDS_ORIGINAL');
+  await track(f,bill,intent('1.25','RETURN-NEW'));
+  assert.deepEqual(await accountingSnapshot(f,bill),snapshot);
 });
 
 test('historical posted credits are excluded, drafts require posting, and multiple confirmed partial credits complete a claim',async()=>{
