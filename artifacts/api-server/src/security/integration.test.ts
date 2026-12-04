@@ -979,6 +979,28 @@ const directPayCreate = async (company: string, actor: string, body: ReturnType<
   'SELECT public.ledgerly_create_employee_pay_record($1::uuid,$2::text,$3::uuid,$4::uuid,$5::date,$6::bigint) status',
   [company, actor, body.id, body.employee_id, body.effective_from, body.annual_salary_pence])).rows[0].status;
 
+test("a fresh pay creation receipt lookup resolves only the original preparer's committed attempt", async () => {
+  const f = await fixture(), other = await fixture(), body = payIntent();
+  const actor = 'synthetic-pay-recovery-' + randomUUID();
+  identities.add(actor);
+  assert.equal((await request('/'+f.company+'/members','POST',{user_id:actor,role:'payroll_preparer'},f.owner)).status,201);
+  const receipt = (company: string, user: string) => request(payRecordPath(company,body.id)+'/creation-receipt','GET',undefined,user);
+  assert.equal((await request(payCreatePath(f.company),'POST',body,actor)).status,201);
+  const recovered = await receipt(f.company,actor);
+  assert.equal(recovered.status,200);
+  assert.equal(recovered.cacheControl,'no-store');
+  assert.deepEqual(JSON.parse(recovered.body),{id:body.id,status:'created'});
+  for (const [company,user] of [[f.company,f.owner],[other.company,other.owner]] as const) {
+    assert.deepEqual(JSON.parse((await receipt(company,user)).body),{id:body.id,status:'unconfirmed'});
+  }
+  assert.deepEqual(await storedPay(f.company),[body]);
+  assert.equal((await payCreationAudits(f.company)).length,1);
+  await admin.query('DELETE FROM public.employee_pay_records WHERE company_id=$1 AND id=$2',[f.company,body.id]);
+  assert.deepEqual(JSON.parse((await receipt(f.company,actor)).body),{id:body.id,status:'unconfirmed'});
+  assert.equal((await request('/'+f.company+'/members/'+actor,'DELETE',undefined,f.owner)).status,200);
+  assert.equal((await receipt(f.company,actor)).status,403);
+});
+
 test("owner and verified payroll preparer create dated pay through normal HTTP then read exact persisted fields", async () => {
   for (const role of ['owner', 'payroll_preparer']) {
     const f = await fixture(), body = payIntent(), actor = role === 'owner' ? f.owner : `synthetic-pay-create-${randomUUID()}`;
