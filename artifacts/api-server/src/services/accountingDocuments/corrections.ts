@@ -1,3 +1,4 @@
+import { assertAfterSupplierReversals } from './supplierCreditReversal';
 import { randomUUID } from 'node:crypto';
 import { fail, uuid } from '../financialDrafts/contract';
 import { correctCanonicalJournal, roleHasAccountingCapability, type DatabaseTransaction, type LockedAuthority,
@@ -195,6 +196,7 @@ async function plan(q: Queryable, company: string, actor: string, id: string, ex
   if (blocked.length) fail(blocked[0] === 'CORRECTION_SCHEMA_UNAVAILABLE' ? 503 : 409, blocked[0]!);
   if (history.head_revision !== expected) fail(409, 'REVISION_CONFLICT');
   const current = history.current;
+  await assertAfterSupplierReversals(q,company,id,intent.effective_date);
   const credits = await assertCreditCapacity(q, company, current);
   const credited = credits.reduce((sum:bigint,c:any)=>sum+BigInt(c.money.gross_pence),0n).toString();
   const events = await paymentEvents(q, company);

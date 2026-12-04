@@ -36,6 +36,7 @@ const prerequisites = new Map([
   ['employee-bank-details', ['accounting-documents']],
   ['pay-run-draft-revisions', ['employee-pay-create','canonical-security-overlay']],
   ['credit-return-cycles', ['credit-tracking']],
+  ['credit-receipt-replacements', ['credit-return-cycles']],
 ]);
 export const migrationOrder = Object.freeze([...prerequisites.keys()]);
 const fail = code => { throw Object.assign(new Error(code), { code }); };

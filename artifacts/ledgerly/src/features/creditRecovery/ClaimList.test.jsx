@@ -90,3 +90,14 @@ test('row shows age and suggested follow-up without implying a sent reminder or 
   for (const text of ['29 days since return', '10 days past expected date', 'contact the supplier', 'No reminder is sent from this tracker', 'SYNTHETIC-B1', '£10.00']) assert.ok(html.includes(text), text);
   assert.ok(!html.includes('Send reminder'));
 });
+
+test('receipt history links the reversed credit, reversal journal and confirmed replacement', () => {
+  const original = {...fixture.receipts[0],active:false,reversal_journal_id:'reverse-journal'};
+  const replacement = {...fixture.receipts[0],id:'receipt-2',credit_id:'credit-new',number:'SYNTHETIC-C1',
+    replaces_credit_id:original.credit_id,replaces_credit_number:original.number};
+  const html = render({...fixture,status:'received',candidates:[],receipts:[original,replacement]});
+  assert.ok(html.includes('/accounting/journals/reverse-journal'));
+  assert.ok(html.includes('/supplier-credit-notes/credit-old'));
+  assert.ok(html.includes('/supplier-credit-notes/credit-new'));
+  assert.ok(html.includes('Replacement for'));
+});

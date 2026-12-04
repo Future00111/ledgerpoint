@@ -116,6 +116,7 @@ export function createAccountingClient(fetcher = (...a) => fetch(...a)) {
     recoverCommercialCredit: (c,id,signal) => call(`${base(c)}/accounting-commercial-credits/operations/${encodeURIComponent(id)}`, {signal}),
     reviewPaidCredit: (c,id,body,revision) => call(`${docs(c)}/${encodeURIComponent(id)}/paid-credit/review`, {method:'POST',body,revision}),
     commitPaidCredit: (c,id,body,revision) => call(`${docs(c)}/${encodeURIComponent(id)}/paid-credit`, {method:'POST',body,revision}),
+    reverseSupplierCredit: (c,id,revision,body,signal) => call(`${docs(c)}/${encodeURIComponent(id)}/supplier-credit-reversals`, {method:'POST',body,revision,signal}),
     post: (c, id, revision) => call(`${docs(c)}/${encodeURIComponent(id)}/post`, { method: 'POST', body: {}, revision }),
     journal: (c, id, signal) => call(`${base(c)}/accounting-journals/${encodeURIComponent(id)}`, { signal }),
     reports: (c, from, to, signal) => call(`${base(c)}/accounting-reports?from=${from}&to=${to}`, { signal }),

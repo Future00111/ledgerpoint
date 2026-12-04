@@ -9,10 +9,10 @@ import {createAccountingRouter} from '../../routes/accountingDocuments';
 import {verifyDraftBody, draftParserErrors} from '../financialDrafts/jsonBoundary';
 
 import {createDocumentIntakeRouter} from '../../routes/documentIntake';
-type ReturnStage = {stage:'track'|'post'|'confirm', documentId:string, returnReference?:string};
+type ReturnStage = {stage:'track'|'post'|'confirm'|'reverse'|'replace', documentId:string, returnReference?:string};
 
 export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string, supplierMode = false, returns?:ReturnStage) {
-  const start = returns ? (returns.stage === 'post' ? '/supplier-credit-notes/' : '/bills/') + returns.documentId : supplierMode ? '/documents' : '/invoices/new';
+  const start = returns ? ((returns.stage === 'post' || returns.stage === 'reverse') ? '/supplier-credit-notes/' : '/bills/') + returns.documentId : supplierMode ? '/documents' : '/invoices/new';
   const root = process.cwd();
   const build = createRequire(path.join(root,'artifacts/api-server/package.json'))('esbuild');
   const dir = mkdtempSync(path.join(os.tmpdir(),'invoice-credit-form-'));

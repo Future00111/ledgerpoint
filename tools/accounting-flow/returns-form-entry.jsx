@@ -22,6 +22,40 @@ function enter(id, value) {
 const row = description => find('article[aria-label="Credit for '+description+'"]');
 async function run() {
   const stage = window.syntheticCompany.stage;
+  if (stage === 'reverse') {
+    (await wait('open reversal', () => button('Reverse supplier credit'))).click();
+    const form = find('form[aria-label="Reverse supplier credit"]');
+    const field = (selector,value) => {
+      const input = form.querySelector(selector);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    field('input[type="date"]','2026-10-20');
+    field('textarea','First return credited in error');
+    (await wait('submit early date', () => button('Confirm reversal'))).click();
+    await wait('date rejection', () => form.innerText.includes('DATE_PRECEDES_SETTLEMENT_ACTIVITY') && !form.querySelector('input').disabled);
+    field('input[type="date"]','2026-10-22');
+    const nativeFetch = window.fetch;
+    const attempts = [];
+    window.fetch = async (url,options) => {
+      if (options?.method !== 'POST' || !String(url).endsWith('/supplier-credit-reversals')) return nativeFetch(url,options);
+      attempts.push(options.body);
+      const response = await nativeFetch(url,options);
+      if (attempts.length === 1 && response.ok) {
+        await response.text();
+        throw Error('Synthetic lost reversal receipt');
+      }
+      return response;
+    };
+    try {
+      (await wait('confirm reversal', () => button('Confirm reversal'))).click();
+      (await wait('retry after lost response', () => button('Retry same reversal'))).click();
+      await wait('posted reversal', () => find('[aria-label="Supplier credit reversed"]'));
+      if (attempts.length !== 2 || attempts[0] !== attempts[1]) throw Error('Reversal retry changed the command');
+    } finally { window.fetch = nativeFetch; }
+    return;
+  }
   if (stage === 'post') {
     for (const id of ['button-post','button-confirm-posting']) {
       (await wait(id, () => find('[data-testid="'+id+'"]:enabled'))).click();
@@ -52,12 +86,16 @@ async function run() {
       await wait('reference saved',claimRow);
     } else {
       (await wait('review this return', () => claimRow() && button('Review match',claimRow()))).click();
-      (await wait('confirm this return', () => button('Confirm match',claimRow()))).click();
+      (await wait('confirm this return', () => button(stage === 'replace' ? 'Confirm replacement' : 'Confirm match',claimRow()))).click();
       await wait('receipt recorded', () => {
         const row = claimRow();
         const remaining = [...(row?.querySelectorAll('dt') ?? [])].find(el => el.textContent === 'Still waiting');
         return remaining?.nextElementSibling?.textContent === '£0.00' && row.innerText.includes('Quantity 1 · Received 1');
       });
+      if (stage === 'replace') {
+        if (!claimRow().innerText.toLowerCase().includes('revers') || !claimRow().innerText.toLowerCase().includes('replac'))
+          throw Error('Missing reversal or replacement in first return history');
+      }
     }
     return;
   }
