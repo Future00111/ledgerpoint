@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PageHeader from '@/components/workspace/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -80,12 +80,50 @@ function ScopedPayRecords({ companyId, companyName, actorId, role, client = payR
           <label className="block space-y-1 text-sm">Pay record ID<Input value={lookupId} onChange={event => changeLookup(event.target.value)} disabled={busy || ['uncertain', 'conflict'].includes(phase)} spellCheck={false} autoComplete="off" /></label>
           <Button type="submit" variant="outline" disabled={busy || ['uncertain', 'conflict'].includes(phase)}>Look up pay record</Button>
         </form>
+        {canPrepare && phase === 'draft' && <OwnPayCreations companyId={companyId} role={role} client={client}
+          busy={busy} onDenied={denyAccess} onSelect={target => { changeLookup(target); lookup(target); }} />}
         {record && <PayRecordDetails record={record} role={role} />}
         {record && <PayExportButton key={record.id} companyId={companyId} record={record} role={role} client={client} onDenied={denyAccess} />}
       </section>
     </div>
     {serverReviewEnabled && phase !== 'blocked' && reviewRole && <RevisionReview companyId={companyId} onSessionExpired={denyAccess} />}
     {phase !== 'blocked' && <BankDetailsLookup companyId={companyId} actorId={actorId} role={role} client={bankClient} onSessionExpired={denyAccess} />}
+  </div>;
+}
+
+function OwnPayCreations({ companyId, role, client, onSelect, onDenied, busy }) {
+  const [page, setPage] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function load(after) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await client.listOwn(companyId, role, after, controller.signal);
+      if (!controller.signal.aborted) setPage(result);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err?.status === 401 || err?.status === 403) onDenied();
+      else setError('Your saved entries could not be loaded. Try again.');
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+  return <div className="space-y-3">
+    <Button type="button" variant="outline" disabled={busy || loading} onClick={() => load(null)}>Find my saved pay entries</Button>
+    {error && <p role="alert">{error}</p>}
+    {page && <div aria-label="My saved pay entries">
+      {page.records.length === 0 && <p>No saved pay entries found for your account in this company.</p>}
+      <ul>{page.records.map(row => <li key={row.id}><Button type="button" variant="outline" disabled={busy || loading}
+        onClick={() => onSelect(row.id)}>View {row.effective_from} · {row.employee_id}</Button></li>)}</ul>
+      {page.next && <Button type="button" variant="outline" disabled={busy || loading} onClick={() => load(page.next)}>Next entries</Button>}
+    </div>}
   </div>;
 }
 

@@ -52,6 +52,16 @@ export function validateReceipt(value, id, status) {
       !((status === 201 && value.status === 'created') || (status === 200 && value.status === 'replayed'))) throw Error('The save response could not be verified.');
   return { id: value.id, status: value.status };
 }
+export function validateCreationPage(value) {
+  if (!exactKeys(value, ['records', 'next']) || !Array.isArray(value.records) || value.records.length > 25)
+    throw Error('The saved entries could not be verified.');
+  const records = value.records.map(row => {
+    if (!exactKeys(row, ['id', 'employee_id', 'effective_from'])) throw Error('Invalid saved entry.');
+    return {id:recordId(row.id), employee_id:employeeId(row.employee_id), effective_from:effectiveDate(row.effective_from)};
+  });
+  if (value.next !== null && (records.length !== 25 || value.next !== records[24].id)) throw Error('Invalid next page.');
+  return { records, next:value.next };
+}
 export function validateRecord(value, id, role) {
   const permission = payrollPermissions(role);
   const keys = ['id', 'effective_from', 'annual_salary_pence', 'currency', ...(permission.prepare ? ['employee_id'] : [])];

@@ -49,3 +49,20 @@ test('only the fixed native conflict code permits a definitive conflict; unrelat
   const malformed = createPayRecordsClient(async () => ({ ok: false, status: 409, json: async () => { throw Error('private HTML'); } }));
   await assert.rejects(malformed.create(company, body), error => error.status === 0 && error.code === undefined);
 });
+
+test('discovery permits preparers to load scoped summaries and rejects salary fields', async () => {
+  const row = {id, employee_id:body.employee_id, effective_from:body.effective_from};
+  let calls = 0;
+  const client = createPayRecordsClient(async (url, options) => {
+    calls++;
+    assert.equal(url, '/api/companies/'+company+'/payroll-pay-creation-receipts?after='+company);
+    assert.equal(options.method,'GET');
+    assert.equal(options.cache,'no-store');
+    return response({records:[row],next:null});
+  });
+  assert.deepEqual(await client.listOwn(company,'payroll_preparer',company),{records:[row],next:null});
+  await assert.rejects(client.listOwn(company,'payroll_reader',company), err => err.status === 403);
+  assert.equal(calls,1);
+  const malformed = createPayRecordsClient(async () => response({records:[{...row,annual_salary_pence:'1'}],next:null}));
+  await assert.rejects(malformed.listOwn(company,'owner'), err => err.status === 0);
+});

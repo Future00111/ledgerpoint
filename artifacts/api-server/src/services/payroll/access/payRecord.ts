@@ -63,18 +63,34 @@ export async function createPayRecord(companyId: string, actorId: string, input:
   });
 }
 
+// Both recovery queries require the command-created record and its creator's receipt.
+const ownCreation = `p.company_id=$1 AND p.created_by_pay_command AND EXISTS (
+  SELECT 1 FROM public.accounting_audit_events a WHERE a.company_id=p.company_id
+    AND a.actor_type='user' AND a.actor_id=$2 AND a.target_id=p.id::text
+    AND a.target_type='employee_pay_record' AND a.action='employee_pay_record_create'
+    AND a.outcome='allowed' AND a.capability='payroll.prepare' AND a.context->>'contract'='employee-pay-create.v1')`;
+
 /** Resolve the authenticated preparer's committed creation without replaying salary data. */
 export async function readPayCreationReceipt(companyId: string, actorId: string, recordId: string) {
   return withPayrollAccess({ company_id: companyId, actor_id: actorId, resource_company_id: companyId,
     resource_id: recordId, action: 'payroll.prepare' }, async context => {
     await requireReadOnlySensitiveStorage(context, 'employee_pay_records');
-    const result = await context.query(`SELECT 1 FROM public.accounting_audit_events
-      WHERE company_id=$1 AND actor_type='user' AND actor_id=$2 AND target_id=$3
-      AND target_type='employee_pay_record' AND action='employee_pay_record_create'
-      AND outcome='allowed' AND capability='payroll.prepare' AND context->>'contract'='employee-pay-create.v1'
-      AND EXISTS (SELECT 1 FROM public.employee_pay_records p WHERE p.company_id=$1 AND p.id=$4::uuid AND p.created_by_pay_command)
-      LIMIT 1`, [context.companyId, context.actorId, context.resourceId, context.resourceId]);
+    const result = await context.query(`SELECT 1 FROM public.employee_pay_records p WHERE ${ownCreation} AND p.id=$3`,
+      [context.companyId, context.actorId, context.resourceId]);
     return { id: context.resourceId, status: result.rowCount === 1 ? 'created' : 'unconfirmed' };
+  });
+}
+
+export async function listOwnPayCreations(companyId: string, actorId: string, after: unknown) {
+  if (after !== undefined && !uuid(after)) invalid();
+  return withPayrollAccess({ company_id: companyId, actor_id: actorId, resource_company_id: companyId,
+    resource_id: companyId, action: 'payroll.prepare' }, async context => {
+    await requireReadOnlySensitiveStorage(context, 'employee_pay_records');
+    const { rows } = await context.query(`SELECT p.id,p.employee_id,to_char(p.effective_from,'YYYY-MM-DD') effective_from
+      FROM public.employee_pay_records p WHERE ${ownCreation} AND ($3::uuid IS NULL OR p.id > $3::uuid)
+      ORDER BY p.id LIMIT 26`, [context.companyId, context.actorId, after ?? null]);
+    const records = rows.slice(0,25);
+    return { records, next: rows.length > 25 ? records[24].id : null };
   });
 }
 

@@ -34,7 +34,7 @@ import { queryAdapter } from "../services/accountingDocuments/core";
 import { auditSpecializedMembershipChange, auditSpecializedMembershipChanges } from "../services/payroll/access/membershipAudit";
 import { SensitiveAccessError } from "../services/payroll/access/boundary";
 import { readSpecialistAccessHistory } from "../services/payroll/access/membershipHistory";
-import { readPayCreationReceipt, readPayRecord, createPayRecord, exportPayRecord } from "../services/payroll/access/payRecord";
+import { listOwnPayCreations, readPayCreationReceipt, readPayRecord, createPayRecord, exportPayRecord } from "../services/payroll/access/payRecord";
 import { readDraftRevision } from "../services/payroll/revisions/readDraftRevision";
 import { readEmployeeBankDetails } from "../services/payroll/access/bankDetails";
 import { readPersonalTaxPreparation, createPersonalTaxPreparation, exportPersonalTaxPreparation } from "../services/tax/access/preparationRecord";
@@ -92,7 +92,7 @@ const clerkIdentityLookup: CompanyIdentityLookup = {
 export function createCompaniesRouter(auth: RequestHandler = requireAuth, identities: CompanyIdentityLookup = clerkIdentityLookup) {
 const router = Router();
 // Apply before authentication so denied/unauthenticated responses also cannot be cached.
-router.use(["/:id/specialist-access-history", "/:id/payroll-pay-records", "/:id/personal-tax-preparations", "/:id/payroll-bank-details", "/:id/payroll-run-revisions"], (_req, res, next) => {
+router.use(["/:id/specialist-access-history", "/:id/payroll-pay-records", "/:id/payroll-pay-creation-receipts", "/:id/personal-tax-preparations", "/:id/payroll-bank-details", "/:id/payroll-run-revisions"], (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
@@ -189,6 +189,16 @@ router.post("/:id/payroll-pay-records", async (req: Request, res: Response) => {
     res.status(result.status === "created" ? 201 : 200).json(result);
   } catch (error) {
     companyError(req, res, error, "payroll pay record create error");
+  }
+});
+
+router.get("/:id/payroll-pay-creation-receipts", async (req: Request, res: Response) => {
+  try {
+    if (Object.keys(req.query).some(key => key !== "after")) throw new SensitiveAccessError("SENSITIVE_REQUEST_INVALID");
+    const { userId } = req as AuthenticatedRequest;
+    res.json(await listOwnPayCreations(req.params["id"] as string, userId, req.query.after));
+  } catch (error) {
+    companyError(req, res, error, "payroll creation list error");
   }
 });
 

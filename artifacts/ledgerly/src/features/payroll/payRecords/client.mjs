@@ -1,5 +1,5 @@
 import { canExportPay, PAY_CSV_FILENAME, validatePayCsv } from './payExport.mjs';
-import { recordId, payrollPermissions, validateIntent, validateReceipt, validateRecord } from './model.mjs';
+import { recordId, payrollPermissions, validateCreationPage, validateIntent, validateReceipt, validateRecord } from './model.mjs';
 
 export class PayRecordsError extends Error {
   constructor(status = 0, code) { super('The pay record request could not be completed.'); this.status = status; this.code = code; }
@@ -43,6 +43,14 @@ export function createPayRecordsClient(fetcher = (...args) => fetch(...args)) {
         if (error instanceof PayRecordsError) throw error;
         throw new PayRecordsError();
       }
+    },
+    listOwn(company, role, after, signal) {
+      if (!payrollPermissions(role).prepare) return Promise.reject(new PayRecordsError(403));
+      const url = `/api/companies/${recordId(company)}/payroll-pay-creation-receipts` + (after ? '?after=' + recordId(after) : '');
+      return call(url, {method:'GET', signal}, (value, status) => {
+        if (status !== 200) throw new PayRecordsError();
+        return validateCreationPage(value);
+      });
     },
     create(company, intent, signal) {
       const body = validateIntent(intent);
