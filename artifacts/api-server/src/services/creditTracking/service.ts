@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canWriteDraft, decimal, fail, uuid } from '../financialDrafts/contract';
 import { document, exactFields, hash, scope, transact, type Queryable } from '../accountingDocuments/core';
-import { expectedClaim, creditCandidate, claimProgress } from './domain';
+import { expectedClaim, creditCandidate, claimProgress, quantityText } from './domain';
 import { amendmentHistory, assertUncorrectedOriginal } from '../accountingDocuments/amendments';
 
 type Row = Record<string, any>;
@@ -193,8 +193,12 @@ async function projectClaims(q:Queryable, company:string, billId:string|undefine
     for (const group of groups.values()) {
       const used = group.reduce((n,c) => n + decimal(c.quantity,true),0n);
       const fullyReceived = group.every(c => c.status === 'received' && decimal(c.received_quantity,true) === decimal(c.quantity,true));
+      // Cancelling a successor leaves the preceding completed cycle closed.
+      // That history still consumes its original units when a new cycle starts.
+      const latest = group.find(claim => !claim.cycle_closed) ?? group[0];
       for (const claim of group) {
-        claim.can_start_next_return = fullyReceived && !claim.cycle_closed && used < claim.purchasedUnits;
+        claim.can_start_next_return = fullyReceived && claim === latest && used < claim.purchasedUnits;
+        if (claim.can_start_next_return) claim.next_return_quantity = quantityText(claim.purchasedUnits - used);
       }
     }
     return claims.map(({purchasedUnits,...claim}) => claim);

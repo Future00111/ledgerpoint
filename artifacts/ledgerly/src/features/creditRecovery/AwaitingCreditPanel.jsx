@@ -34,8 +34,12 @@ export function CreditSelectionAction({ ready, loading, error, canManage, busy, 
 }
 
 /** The existing tracking form, shared by the bill-header and line-table actions. */
-export function CreditSelectionForm({ doc, lines, lineClaims, values, busy, loading, saveError, onSave, onLineChange, onValueChange, onClose, onViewHistory = onClose, panelId }) {
+export function CreditSelectionForm({ doc, lines, lineClaims, previousReferences = new Map(), values, busy, loading, saveError, onSave, onLineChange, onValueChange, onClose, onViewHistory = onClose, panelId }) {
   const selected = lines.filter(line => line.selected && !lineClaims.has(line.original_line_ref));
+  const usedReferences = selected.flatMap(line => previousReferences.get(line.original_line_ref) ?? []);
+  const needsReference = usedReferences.length > 0;
+  const duplicateReference = usedReferences.includes(values.return_reference.trim());
+  const invalidReference = needsReference && (!values.return_reference.trim() || duplicateReference);
   const allTracked = doc.source.line_items.every((_, index) => lineClaims.has(index));
   if (allTracked) return <div className="space-y-4">
     <p className="rounded-lg bg-muted/50 p-4 text-sm">All items from this bill are already tracked. Open the history to see expected credits, received amounts and possible matches.</p>
@@ -62,13 +66,13 @@ export function CreditSelectionForm({ doc, lines, lineClaims, values, busy, load
       })}</div>
       <div><Label htmlFor="claim-reason">Reason for credit</Label><Textarea id="claim-reason" className="mt-1.5" required maxLength={1000} value={values.reason} onChange={event => onValueChange('reason', event.target.value)} placeholder="For example, part returned, warranty or surcharge refund" /></div>
       <div className="grid gap-4 sm:grid-cols-3">
-        <div><Label htmlFor="claim-return-reference">Return note reference</Label><Input id="claim-return-reference" className="mt-1.5" maxLength={200} value={values.return_reference} onChange={event => onValueChange('return_reference', event.target.value)} placeholder="Optional" /></div>
+        <div><Label htmlFor="claim-return-reference">{needsReference ? 'New return note reference (required)' : 'Return note reference'}</Label><Input id="claim-return-reference" required={needsReference} className="mt-1.5" maxLength={200} value={values.return_reference} onChange={event => onValueChange('return_reference', event.target.value)} placeholder={needsReference ? undefined : 'Optional'} />{needsReference && values.return_reference.trim() && duplicateReference && <p className="mt-1 text-xs text-destructive">This reference was used for an earlier return on a selected line.</p>}</div>
         <div><Label htmlFor="claim-returned-on">Returned on</Label><Input id="claim-returned-on" className="mt-1.5" type="date" value={values.returned_on} onChange={event => onValueChange('returned_on', event.target.value)} /></div>
         <div><Label htmlFor="claim-expected-by">Credit expected by</Label><Input id="claim-expected-by" className="mt-1.5" type="date" value={values.expected_by} onChange={event => onValueChange('expected_by', event.target.value)} /></div>
       </div>
       <ErrorBox error={saveError} />
       {saveError && <p className="text-xs text-muted-foreground">Retrying unchanged details uses the same request reference. Refresh this tracker if another user has already added these items.</p>}
-      <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={busy || loading || !selected.length || !values.reason.trim()}>{busy ? 'Saving…' : `Track ${selected.length === 1 ? '1 item' : `${selected.length} items`}`}</Button><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Close</Button></div>
+      <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={busy || loading || !selected.length || !values.reason.trim() || invalidReference}>{busy ? 'Saving…' : `Track ${selected.length === 1 ? '1 item' : `${selected.length} items`}`}</Button><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Close</Button></div>
     </fieldset>
   </form>;
 }
@@ -76,8 +80,8 @@ export function CreditSelectionForm({ doc, lines, lineClaims, values, busy, load
 function BillCreditTracker({ companyId, doc, children }) {
   const { data, loading, error, refresh } = useCreditClaims(companyId, doc.id);
   const [expanded, setExpanded] = useState(false);
-  const [lines, setLines] = useState(() => doc.source.line_items.map((line, index) => ({
-    original_line_ref: index, selected: false, quantity: String(line.quantity), part_reference: '', job_reference: doc.source.reference || '',
+  const [edits, setLines] = useState(() => doc.source.line_items.map((line, index) => ({
+    original_line_ref: index, selected: false, quantity: null, part_reference: '', job_reference: doc.source.reference || '',
   })));
   const [values, setValues] = useState({ reason: '', return_reference: '', returned_on: '', expected_by: '' });
   const [busy, setBusy] = useState(false);
@@ -88,7 +92,20 @@ function BillCreditTracker({ companyId, doc, children }) {
   const panelRef = useRef(null);
   const scope = useMutationScope();
   const claims = data?.claims ?? [];
-  const lineClaims = new Map(claims.filter(claim => !claim.cancelled && !claim.cycle_closed && !claim.can_start_next_return).map(claim => [claim.original_line_ref, claim]));
+  const lineClaims = new Map(), previousReferences = new Map(), nextQuantities = new Map();
+  // The API sends newest cycles first. Keep the newest non-cancelled cycle for each line.
+  for (const claim of claims.filter(item => !item.cancelled)) {
+    const ref = claim.original_line_ref;
+    if (!previousReferences.has(ref)) {
+      previousReferences.set(ref, []);
+      if (claim.can_start_next_return) nextQuantities.set(ref, claim.next_return_quantity);
+      else lineClaims.set(ref, claim);
+    }
+    previousReferences.get(ref).push(claim.return_reference);
+  }
+  const lines = edits.map((line, index) => ({
+    ...line, quantity: line.quantity ?? nextQuantities.get(index) ?? String(doc.source.line_items[index].quantity),
+  }));
   const selected = lines.filter(line => line.selected && !lineClaims.has(line.original_line_ref));
   const canManage = data?.can_manage === true && !loading;
   const panelId = `awaiting-credits-${doc.id}`;
@@ -117,7 +134,7 @@ function BillCreditTracker({ companyId, doc, children }) {
       await creditRecovery.create(companyId, body, request.signal);
       if (!request.current()) return;
       requests.current.complete('create');
-      setLines(previous => previous.map(line => ({ ...line, selected: false })));
+      setLines(previous => previous.map(line => ({ ...line, selected: false, quantity: null })));
       setValues({ reason: '', return_reference: '', returned_on: '', expected_by: '' });
       setExpanded(false); setMessage('Items added to Awaiting credits. Your bill and account balances are unchanged.');
       refresh();
@@ -149,7 +166,7 @@ function BillCreditTracker({ companyId, doc, children }) {
         onCloseAutoFocus={event => { event.preventDefault(); (openedFrom.current?.isConnected ? openedFrom.current : panelRef.current)?.focus(); }}>
         <DialogHeader><DialogTitle>Select lines awaiting credit</DialogTitle><DialogDescription>{doc.source.invoice_number} · Choose the original items you are returning, including partial quantities.</DialogDescription></DialogHeader>
         <ErrorBox error={error} onRetry={refresh} />
-        {loading && !data ? <SkeletonRows rows={3} /> : canManage ? <CreditSelectionForm doc={doc} lines={lines} lineClaims={lineClaims} values={values} busy={busy} loading={loading} saveError={saveError}
+        {loading && !data ? <SkeletonRows rows={3} /> : canManage ? <CreditSelectionForm doc={doc} lines={lines} lineClaims={lineClaims} previousReferences={previousReferences} values={values} busy={busy} loading={loading} saveError={saveError}
           onSave={save} onLineChange={changeLine} onValueChange={changeValue} onClose={() => changeOpen(false)}
           onViewHistory={() => { openedFrom.current = panelRef.current; changeOpen(false); }} panelId={panelId} />
           : !error && <p className="text-sm text-muted-foreground">Your role can view credit tracking, but cannot select items or change claims.</p>}
