@@ -1002,6 +1002,28 @@ test("a fresh pay creation receipt lookup resolves only the original preparer's 
   assert.equal((await receipt(f.company,actor)).status,403);
 });
 
+test("pay creation discovery pages only the current preparer's native entries in the selected company", async () => {
+  const f = await fixture(), other = await fixture(), actor = 'synthetic-pay-discover-' + randomUUID();
+  const reviewer = 'synthetic-pay-reviewer-' + randomUUID();
+  await addMember(f.company,actor,'payroll_preparer');
+  await addMember(other.company,actor,'payroll_preparer');
+  await addMember(f.company,reviewer,'payroll_approver');
+  const list = (company: string, user: string, query = '') => request('/'+company+'/payroll-pay-creation-receipts'+query,'GET',undefined,user);
+  const own = Array.from({length:26},payIntent);
+  for (const body of own) assert.equal(await directPayCreate(f.company,actor,body),'created');
+  assert.equal(await directPayCreate(f.company,f.owner,payIntent()),'created');
+  const first = await list(f.company,actor);
+  assert.equal(first.status,200);
+  assert.equal(first.cacheControl,'no-store');
+  const rows = own.map(({id,employee_id,effective_from}) => ({id,employee_id,effective_from})).sort((a,b) => a.id.localeCompare(b.id));
+  assert.deepEqual(JSON.parse(first.body),{records:rows.slice(0,25), next:rows[24].id});
+  assert.deepEqual(JSON.parse((await list(f.company,actor,'?after='+rows[24].id)).body),{records:rows.slice(25), next:null});
+  assert.deepEqual(JSON.parse((await list(other.company,actor)).body),{records:[],next:null});
+  assert.equal((await list(f.company,reviewer)).status,403);
+  assert.equal((await list(f.company,actor,'?actor_id='+f.owner)).status,400);
+  assert.equal((await list(f.company,actor,'?after=invalid')).status,400);
+});
+
 test("owner and verified payroll preparer create dated pay through normal HTTP then read exact persisted fields", async () => {
   for (const role of ['owner', 'payroll_preparer']) {
     const f = await fixture(), body = payIntent(), actor = role === 'owner' ? f.owner : `synthetic-pay-create-${randomUUID()}`;
@@ -1219,7 +1241,7 @@ test("pay creation fails closed on unsafe function grants and unknown or null co
   assert.equal((await request(payCreatePath(f.company), 'POST', body, f.owner)).status, 201);
 });
 
-async function runPayrollBrowser(entry: 'browserAcceptance.jsx' | 'historyBrowserAcceptance.jsx' | 'taxBrowserAcceptance.jsx', fixtureData: Record<string,string>) {
+async function runPayrollBrowser(entry: 'creationRecoveryBrowser.jsx' | 'browserAcceptance.jsx' | 'historyBrowserAcceptance.jsx' | 'taxBrowserAcceptance.jsx', fixtureData: Record<string,string>) {
   const dir = mkdtempSync(path.join(path.dirname(socket), 'pay-ui-'));
   let browser: ReturnType<typeof spawn> | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -1251,6 +1273,18 @@ async function runPayrollBrowser(entry: 'browserAcceptance.jsx' | 'historyBrowse
     rmSync(dir,{recursive:true,force:true});
   }
 }
+
+test("Chromium preparer recovers a committed pay entry in a fresh signed-in workspace without its record ID", async () => {
+  const f = await fixture(), employee = randomUUID(), actor = 'synthetic-discovery-' + randomUUID();
+  await addMember(f.company, actor, 'payroll_preparer');
+  await runPayrollBrowser('creationRecoveryBrowser.jsx', {employee, sessionActor:actor});
+  const records = await storedPay(f.company);
+  assert.equal(records.length,1);
+  assert.deepEqual(records[0], {id:records[0].id, employee_id:employee, effective_from:'2026-04-06', annual_salary_pence:'4525075'});
+  assert.equal((await payCreationAudits(f.company)).length,1);
+  assert.deepEqual((await payPrepareAudits(f.company)).map(row => row.target_id).sort(), [records[0].id,f.company].sort());
+  assert.deepEqual((await payReadAudits(f.company)).map(row => [row.actor_id,row.target_id]), [[actor,records[0].id]]);
+});
 
 test("Chromium payroll screen preserves salary workflows and restricts employee bank details across role changes", async () => {
   const f = await fixture(), other = await fixture(), employee = randomUUID(), reader = 'synthetic-pay-reader-' + randomUUID();
