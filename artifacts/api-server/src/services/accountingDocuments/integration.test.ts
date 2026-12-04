@@ -1424,6 +1424,35 @@ test('supplier returns browser tracks separate lines, posts the partial credit a
   assert.deepEqual(await accountingSnapshot(f,bill),before);
 });
 
+test('two units on one bill line retain separate return references and receipts',async()=>{
+  const f=await fixture(), bill=await create(f,'purchase_bill',source(f.supplier,'120','2'));
+  await post(f,bill);
+  const journals=async()=>Number((await admin.query('SELECT count(*) AS n FROM canonical_journal_entries WHERE company_id=$1',[f.company])).rows[0].n);
+  const baseline=await journals();
+  const intent=(reference:string)=>({...claimIntent(bill),return_reference:reference});
+  const expected=[];
+  for (const reference of ['RETURN-001','RETURN-002']) {
+    const browser=(stage:'track'|'post'|'confirm',documentId:string)=>postInvoiceAndCreditFromForms(f.company,f.supplier,actor,true,{stage,documentId,returnReference:reference});
+    await browser('track',bill.id);
+    const claims=await claimsFor(f,bill);
+    const claim=claims.find((item:any)=>item.return_reference===reference);
+    assert.ok(claim);
+    assert.equal(await journals(),baseline+expected.length);
+    const credit=await creditDoc(f,bill,'1');
+    await browser('post',credit.id);
+    assert.equal(await journals(),baseline+expected.length+1);
+    await browser('confirm',bill.id);
+    expected.push([reference,credit.id]);
+    assert.equal(await journals(),baseline+expected.length);
+    const history=await claimsFor(f,bill);
+    assert.deepEqual(history.map((row:any)=>[row.return_reference,...row.receipts.map((r:any)=>r.credit_id)]).sort(),expected);
+  }
+  const extra=await request(f.company,'/credit-claims','POST',intent('RETURN-003'));
+  assert.equal(extra.status,422);
+  assert.equal((await claimsFor(f,bill)).length,2);
+  assert.equal(await journals(),baseline+2);
+});
+
 test('historical posted credits are excluded, drafts require posting, and multiple confirmed partial credits complete a claim',async()=>{
   const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier));await post(f,bill);
   const historical=await creditDoc(f,bill,'0.1');await post(f,historical);
