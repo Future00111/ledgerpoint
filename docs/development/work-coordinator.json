@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "revision": 640,
+  "revision": 641,
   "repository": "Future00111/ledgerpoint",
   "codeBranch": "codex/whole-product-first-sprint",
   "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
@@ -20,20 +20,20 @@
     "expiresAt": 1796135703647
   },
   "checkpoint": {
-    "ref": "refs/heads/codex/whole-product-first-sprint",
-    "sha": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
+    "ref": "refs/heads/codex/ledgerly-work-queue-state",
+    "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
     "evidence": [
       {
         "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "a090bed8f485a311771f539e598d47700eb4ae81",
-        "path": "docs/development/reconciliation/sprint-a155723.json"
+        "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
+        "path": "docs/development/candidates/failed-extraction-restore/priority.json"
       }
     ],
-    "runId": "sprint-reconciliation-fc376c65-c885-4a8e-9027-d41fc1e3d925",
-    "at": 1796133903648,
+    "runId": "restore-3234e988-c630-43cc-ae4e-f36c2e90904a",
+    "at": 1796825661596,
     "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6"
   },
-  "updatedAt": 1796825588404,
+  "updatedAt": 1796825661596,
   "integrationPullRequest": 29,
   "standingDevelopmentApproval": {
     "approvedAt": "2026-11-17T13:32:29.938Z",
@@ -162,11 +162,11 @@
     "format": "ledgerpoint-queue-reference-v1",
     "repository": "Future00111/ledgerpoint",
     "ref": "refs/heads/codex/ledgerly-work-queue-state",
-    "sha": "2be7811ed92ebb1b106de733cce22d2c6b792287",
-    "path": "docs/development/candidates/bank-read-20261118/accepted/accepted-queue-delta.json",
-    "bytesSha256": "5f6e97bce5014eff8f66d1124ea5865fb1f7ffe551c85e9f27dc4990bbc9d71a",
-    "queueSha256": "07cb4ed6bdd3adca0467109a43b089dee4cfd6a54c6752e7c23861bbe70b8394",
-    "revision": 972,
+    "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
+    "path": "docs/development/candidates/failed-extraction-restore/priority.json",
+    "bytesSha256": "bc20c1a339785249a04980d8b966c7307aacbdc412ebbfeaff341ce6612b0dcc",
+    "queueSha256": "3aa82d734139ee8ae6fa75c891bbfcf52c5d72dc2b998f99fe49eaaf1a574b2f",
+    "revision": 973,
     "catalogDigest": "e2062b766ab4d6c1925cec45996df85511974cc96a5873b02adbfe7392a3efbc"
   },
   "historyReference": {
