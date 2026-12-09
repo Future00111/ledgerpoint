@@ -194,7 +194,10 @@ async function main() {
       const failedJobs = await pool.query(`SELECT j.company_id,j.actor_id,j.source_id,j.request_id,j.job_id
         FROM durable_jobs j JOIN companies c ON c.id=j.company_id WHERE c.name='Synthetic execution restore failed'`);
       assert.equal(failedJobs.rowCount, 1);
-      return { failedExtraction: failedJobs.rows[0], bankFixture, taxCreated, taxPreparation, pay, paymentAttempts,bankingRecovery:banking,replacementAcceptance,company: fixture.company_id, actor: fixture.actor_id, historicalEvent: fixture.id, historical,
+      const retryJobs = await pool.query(`SELECT j.company_id,j.actor_id,j.source_id,j.request_id,j.job_id
+        FROM durable_jobs j JOIN companies c ON c.id=j.company_id WHERE c.name='Synthetic execution restore retry available'`);
+      assert.equal(retryJobs.rowCount, 1);
+      return { retryExtraction: retryJobs.rows[0], failedExtraction: failedJobs.rows[0], bankFixture, taxCreated, taxPreparation, pay, paymentAttempts,bankingRecovery:banking,replacementAcceptance,company: fixture.company_id, actor: fixture.actor_id, historicalEvent: fixture.id, historical,
         unwitnessedEvent: body.id, sourceCluster: transaction.cluster_id, template: fixture.source.intent, permissions, capture };
     }
     const fixture = JSON.parse(readFileSync(0, 'utf8'));
@@ -213,15 +216,15 @@ async function main() {
     assert.equal(pdf.source.filename, 'SYN-BILL-120.pdf');
     assert.equal(pdf.source.media_type, 'application/pdf');
     assert.deepEqual(pdf.content, readFileSync('tools/accounting-flow/fixtures/SYN-BILL-120.pdf'));
-    const checkEffects = async () => {
+    const checkEffects = async (companyId: string) => {
       const counts = await pool.query(`SELECT
         (SELECT count(*)::int FROM durable_jobs WHERE company_id=$1) jobs,
         (SELECT count(*)::int FROM accounting_document_sources WHERE company_id=$1 AND kind='purchase_bill') bills,
         (SELECT count(*)::int FROM purchase_bills WHERE company_id=$1) projected_bills,
-        (SELECT count(*)::int FROM canonical_journal_entries WHERE company_id=$1) journals`, [job.company_id]);
+        (SELECT count(*)::int FROM canonical_journal_entries WHERE company_id=$1) journals`, [companyId]);
       assert.deepEqual(counts.rows[0], {jobs:1, bills:0, projected_bills:0, journals:0});
     };
-    await checkEffects();
+    await checkEffects(job.company_id);
     const replay = await enqueueIntakeJob(job.company_id, failed.actor_id, job.source_id,
       {request_id:failed.request_id, source_revision, recipe:{provider:job.recipe.provider,version:job.recipe.version}, max_attempts:job.max_attempts});
     assert.equal(replay.duplicate, true);
@@ -229,7 +232,56 @@ async function main() {
     const claim = await new DurableExtractionRepository().claim({company_id:job.company_id, job_id:job.job_id},Date.now(),1000);
     assert.equal(claim.kind, 'not_runnable');
     assert.deepEqual((await recover()).job, job);
-    await checkEffects();
+    await checkEffects(job.company_id);
+    const retryCase = fixture.retryExtraction;
+    const recoverRetry = () => recoverIntakeJob(retryCase.company_id, retryCase.actor_id, retryCase.source_id, retryCase.request_id);
+    const initial = (await recoverRetry()).job;
+    assert.equal(initial.job_id, retryCase.job_id);
+    assert.equal(initial.status, 'retryable');
+    assert.equal(initial.attempts.length, 1);
+    assert.equal(initial.max_attempts, 2);
+    assert.equal(initial.attempts[0].outcome?.kind, 'failed');
+    assert.ok(initial.retry_at_ms !== null && Date.now() >= initial.retry_at_ms);
+    await checkEffects(retryCase.company_id);
+    const repo = new DurableExtractionRepository(8);
+    const {createExtractionWorker} = await import('../../../artifacts/api-server/src/services/documentIntake/extraction/worker');
+    const address = {company_id:retryCase.company_id, job_id:retryCase.job_id};
+    const originalBytes = readFileSync('tools/accounting-flow/fixtures/SYN-BILL-120.pdf');
+    let calls = 0;
+    let releaseComplete!: () => void;
+    let releaseFailed!: (error:unknown) => void;
+    const released = new Promise<void>((resolve,reject) => { releaseComplete = resolve; releaseFailed = reject; });
+    const worker = createExtractionWorker({
+      repository: {
+        claim:repo.claim.bind(repo), settle:repo.settle.bind(repo),
+        async releaseExecution(lease) {
+          try { await repo.releaseExecution(lease); releaseComplete(); }
+          catch (error) { releaseFailed(error); }
+        },
+      },
+      transports:[{recipe:initial.recipe, async start(request) {
+        calls++;
+        assert.equal(request.attempt.job_id, retryCase.job_id);
+        assert.equal(request.attempt.ordinal, 2);
+        assert.equal(request.attempt.source_id, retryCase.source_id);
+        assert.deepEqual(Buffer.from(request.bytes), originalBytes);
+        return {closed:Promise.resolve(), output:(async function* () {
+          yield Buffer.from(JSON.stringify({pages:[{page:1,text:'Synthetic supplier retry'}],candidate:null}));
+        })()};
+      }}],
+    });
+    assert.equal((await worker.run(address)).status, 'review_required');
+    await released;
+    const finished = (await recoverRetry()).job;
+    assert.equal(finished.job_id, initial.job_id);
+    assert.equal(finished.status, 'review_required');
+    assert.equal(finished.attempts.length, 2);
+    assert.deepEqual(finished.attempts[0], initial.attempts[0]);
+    assert.equal(finished.attempts[1].outcome?.kind, 'review_required');
+    assert.equal((await worker.run(address)).status, 'not_runnable');
+    assert.equal(calls, 1);
+    assert.deepEqual((await recoverRetry()).job, finished);
+    await checkEffects(retryCase.company_id);
     const bank = fixture.bankFixture;
     for (const [actor, field, digest] of [[bank.owner, 'account_number', bank.fullDigest], [bank.approver, 'last_four', bank.suffixDigest]]) {
       const projection = await readEmployeeBankDetails(bank.company, actor, bank.employee);
@@ -299,7 +351,7 @@ async function main() {
     const origin = (await pool.query('SELECT cluster_id FROM conditional_discount_payment_transactions WHERE event_id=$1', [body.id])).rows[0];
     assert.notEqual(origin.cluster_id, fixture.sourceCluster, 'Restored cluster must have a different transaction origin.');
     assert.deepEqual(await captureCommittedPaymentWitness(fixture.company, fixture.actor, fixture.historicalEvent), fixture.historical);
-    return { failedExtractionRestoreVerified: true, payrollBankReadVerified: true, personalTaxCreateReplayVerified: true, personalTaxReadVerified: true, payRecordReplayVerified: true, paymentAttemptRecovery,nativeBankingRecoveryVerified:true,bankingRecoveryKinds:fixture.bankingRecovery.map((r:any)=>r.kind),
+    return { restoredWorkerRetryVerified: true, failedExtractionRestoreVerified: true, payrollBankReadVerified: true, personalTaxCreateReplayVerified: true, personalTaxReadVerified: true, payRecordReplayVerified: true, paymentAttemptRecovery,nativeBankingRecoveryVerified:true,bankingRecoveryKinds:fixture.bankingRecovery.map((r:any)=>r.kind),
       replacementLifecyclesVerified:fixture.replacementAcceptance.length,replacementHistoricalReportsPreserved:true,
       replacementObservationAndConsumptionPreserved:true,newNativePaymentPosted: true, newCommittedWitnessRecorded: true, retrySingleEffect: true,
       historicalWitnessPreserved: true, foreignUnwitnessedRejected: true, distinctClusterOrigin: true,
