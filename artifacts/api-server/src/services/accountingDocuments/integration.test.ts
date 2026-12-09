@@ -2863,6 +2863,23 @@ test('a ten-pound sales credit leaves a hundred-pound invoice part paid and trac
   }
 });
 
+test('local PDF and photo suggestions save one linked draft each without posting or journals', async () => {
+  const f = await fixture();
+  const original = await create(f, 'purchase_bill', source(f.supplier));
+  await post(f, original);
+  const counts = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM canonical_journal_entries WHERE company_id=$1) journals,
+    (SELECT count(*)::int FROM accounting_document_sources WHERE company_id=$1 AND status='posted') posted,
+    (SELECT count(*)::int FROM accounting_document_sources WHERE company_id=$1 AND status='draft') drafts`, [f.company])).rows[0];
+  const before = await counts();
+  const ids = await postInvoiceAndCreditFromForms(f.company, f.supplier, actor, true, undefined, original.id);
+  assert.deepEqual(await counts(), { ...before, drafts: before.drafts + 2 });
+  for (const [id, number] of [[ids.invoice, 'LP-217'], [ids.credit, 'LP-324']]) {
+    const saved = (await request(f.company, '/accounting-documents/' + id)).data;
+    assert.deepEqual([saved.status, saved.source.invoice_number, saved.source.issue_date], ['draft', number, '2026-10-23']);
+  }
+});
+
 test('supplier inbox forms retain both original files and post a £12 credit against the £120 bill', async () => {
   const f = await fixture();
   const ids = await postInvoiceAndCreditFromForms(f.company, f.supplier, actor, true);

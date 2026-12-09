@@ -11,7 +11,7 @@ import {verifyDraftBody, draftParserErrors} from '../financialDrafts/jsonBoundar
 import {createDocumentIntakeRouter} from '../../routes/documentIntake';
 type ReturnStage = {stage:'track'|'post'|'confirm'|'reverse'|'replace', documentId:string, returnReference?:string};
 
-export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string, supplierMode = false, returns?:ReturnStage) {
+export async function postInvoiceAndCreditFromForms(company:string, customer:string, actor:string, supplierMode = false, returns?:ReturnStage, prefillOriginal?:string) {
   const start = returns ? ((returns.stage === 'post' || returns.stage === 'reverse') ? '/supplier-credit-notes/' : '/bills/') + returns.documentId : supplierMode ? '/documents' : '/invoices/new';
   const root = process.cwd();
   const build = createRequire(path.join(root,'artifacts/api-server/package.json'))('esbuild');
@@ -34,14 +34,14 @@ export async function postInvoiceAndCreditFromForms(company:string, customer:str
     app.use('/api/companies/:companyId',createAccountingRouter(auth));
     if (supplierMode) app.use('/fixture-files',express.static(path.join(root,'tools/accounting-flow/fixtures')));
     const bundle = path.join(dir,'bundle.js');
-    build.buildSync({entryPoints:[path.join(root,'tools/accounting-flow',returns ? 'returns-form-entry.jsx' : supplierMode ? 'supplier-form-entry.jsx' : 'form-entry.jsx')],outfile:bundle,
+    build.buildSync({entryPoints:[path.join(root,'tools/accounting-flow',prefillOriginal ? 'supplier-prefill-form-entry.jsx' : returns ? 'returns-form-entry.jsx' : supplierMode ? 'supplier-form-entry.jsx' : 'form-entry.jsx')],outfile:bundle,
       bundle:true,jsx:'automatic',nodePaths:[path.join(root,'artifacts/ledgerly/node_modules')],
       alias:{'@/lib/useCompany':path.join(root,'tools/accounting-flow/browser-company.mjs'),'@':path.join(root,'artifacts/ledgerly/src')},
       define:{'import.meta.env.BASE_URL':'"/"','process.env.NODE_ENV':'"production"'}});
     app.get('/bundle.js',(_req,res) => res.sendFile(bundle));
     app.get(start,(_req,res) => res.type('html').send(
       '<!doctype html><meta charset="utf-8"><div id="root"></div><script>window.syntheticCompany=' +
-      JSON.stringify({id:company, customer, stage:returns?.stage,returnReference:returns?.returnReference, name:'Synthetic customer journey',vat_registered:true})+
+      JSON.stringify({id:company, customer, prefillOriginal, stage:returns?.stage,returnReference:returns?.returnReference, name:'Synthetic customer journey',vat_registered:true})+
       '</script><script src="/bundle.js"></script>'));
     app.post('/result',(req,res) => {
       res.sendStatus(200);

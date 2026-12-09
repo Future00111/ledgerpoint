@@ -41,6 +41,7 @@ const apiTests = [
   'src/services/documentIntake/intake.test.ts',
   'src/services/documentIntake/service.test.ts',
   'src/services/documentIntake/extraction/contract.test.ts',
+  'src/services/documentIntake/extraction/supplierPrefill.test.ts',
   'src/services/documentIntake/extraction/worker.test.ts',
   'src/routes/legacyChartBootstrapPolicy.test.ts',
   'src/routes/conditionalReplacementRoutes.test.ts',
