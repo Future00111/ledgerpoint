@@ -113,6 +113,8 @@ export async function recoverApplicationArchive({ Client, directory, archive, so
     nativeRuntimeAcceptance = runApplicationRuntime({ phase: 'verify', socket,
       bundle: nativeRuntime.bundle, fixture: nativeRuntime.fixture });
     assertPaymentAttemptRecovery(nativeRuntimeAcceptance);
+    if (nativeRuntimeAcceptance.failedExtractionRestoreVerified !== true)
+      throw new Error('Restored failed extraction, original PDF and retry verification is required.');
     if (nativeRuntimeAcceptance.personalTaxCreateReplayVerified !== true)
       throw new Error('Restored personal-tax creation replay verification is required');
     if (nativeRuntimeAcceptance.payrollBankReadVerified !== true)

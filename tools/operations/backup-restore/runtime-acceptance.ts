@@ -191,13 +191,45 @@ async function main() {
       const bankFixture = { company: bank.company_id, employee: bank.employee_id, owner: bank.owner, approver: bank.approver,
         fullDigest: createHash('sha256').update(bank.account_number).digest('hex'),
         suffixDigest: createHash('sha256').update(bank.account_number.slice(-4)).digest('hex') };
-      return { bankFixture, taxCreated, taxPreparation, pay, paymentAttempts,bankingRecovery:banking,replacementAcceptance,company: fixture.company_id, actor: fixture.actor_id, historicalEvent: fixture.id, historical,
+      const failedJobs = await pool.query(`SELECT j.company_id,j.actor_id,j.source_id,j.request_id,j.job_id
+        FROM durable_jobs j JOIN companies c ON c.id=j.company_id WHERE c.name='Synthetic execution restore failed'`);
+      assert.equal(failedJobs.rowCount, 1);
+      return { failedExtraction: failedJobs.rows[0], bankFixture, taxCreated, taxPreparation, pay, paymentAttempts,bankingRecovery:banking,replacementAcceptance,company: fixture.company_id, actor: fixture.actor_id, historicalEvent: fixture.id, historical,
         unwitnessedEvent: body.id, sourceCluster: transaction.cluster_id, template: fixture.source.intent, permissions, capture };
     }
     const fixture = JSON.parse(readFileSync(0, 'utf8'));
     assert.deepEqual(await bankingRecovery(),fixture.bankingRecovery,'Native banking receipts changed across restore');
     assert.deepEqual(permissions, fixture.permissions, 'Effective function permissions changed during restore.');
     await verifyCapture(fixture.capture);
+    const {recoverIntakeJob, enqueueIntakeJob} = await import('../../../artifacts/api-server/src/services/durableJobs/service');
+    const {DurableExtractionRepository} = await import('../../../artifacts/api-server/src/services/durableJobs/executionRepository');
+    const failed = fixture.failedExtraction;
+    const recover = () => recoverIntakeJob(failed.company_id, failed.actor_id, failed.source_id, failed.request_id);
+    const {job, source_revision} = await recover();
+    assert.equal(job.job_id, failed.job_id);
+    assert.equal(job.status, 'failed');
+    assert.equal(job.source_id, failed.source_id);
+    const pdf = await getIntakeContent(job.company_id, failed.actor_id, job.source_id);
+    assert.equal(pdf.source.filename, 'SYN-BILL-120.pdf');
+    assert.equal(pdf.source.media_type, 'application/pdf');
+    assert.deepEqual(pdf.content, readFileSync('tools/accounting-flow/fixtures/SYN-BILL-120.pdf'));
+    const checkEffects = async () => {
+      const counts = await pool.query(`SELECT
+        (SELECT count(*)::int FROM durable_jobs WHERE company_id=$1) jobs,
+        (SELECT count(*)::int FROM accounting_document_sources WHERE company_id=$1 AND kind='purchase_bill') bills,
+        (SELECT count(*)::int FROM purchase_bills WHERE company_id=$1) projected_bills,
+        (SELECT count(*)::int FROM canonical_journal_entries WHERE company_id=$1) journals`, [job.company_id]);
+      assert.deepEqual(counts.rows[0], {jobs:1, bills:0, projected_bills:0, journals:0});
+    };
+    await checkEffects();
+    const replay = await enqueueIntakeJob(job.company_id, failed.actor_id, job.source_id,
+      {request_id:failed.request_id, source_revision, recipe:{provider:job.recipe.provider,version:job.recipe.version}, max_attempts:job.max_attempts});
+    assert.equal(replay.duplicate, true);
+    assert.deepEqual(replay.job, job);
+    const claim = await new DurableExtractionRepository().claim({company_id:job.company_id, job_id:job.job_id},Date.now(),1000);
+    assert.equal(claim.kind, 'not_runnable');
+    assert.deepEqual((await recover()).job, job);
+    await checkEffects();
     const bank = fixture.bankFixture;
     for (const [actor, field, digest] of [[bank.owner, 'account_number', bank.fullDigest], [bank.approver, 'last_four', bank.suffixDigest]]) {
       const projection = await readEmployeeBankDetails(bank.company, actor, bank.employee);
@@ -267,7 +299,7 @@ async function main() {
     const origin = (await pool.query('SELECT cluster_id FROM conditional_discount_payment_transactions WHERE event_id=$1', [body.id])).rows[0];
     assert.notEqual(origin.cluster_id, fixture.sourceCluster, 'Restored cluster must have a different transaction origin.');
     assert.deepEqual(await captureCommittedPaymentWitness(fixture.company, fixture.actor, fixture.historicalEvent), fixture.historical);
-    return { payrollBankReadVerified: true, personalTaxCreateReplayVerified: true, personalTaxReadVerified: true, payRecordReplayVerified: true, paymentAttemptRecovery,nativeBankingRecoveryVerified:true,bankingRecoveryKinds:fixture.bankingRecovery.map((r:any)=>r.kind),
+    return { failedExtractionRestoreVerified: true, payrollBankReadVerified: true, personalTaxCreateReplayVerified: true, personalTaxReadVerified: true, payRecordReplayVerified: true, paymentAttemptRecovery,nativeBankingRecoveryVerified:true,bankingRecoveryKinds:fixture.bankingRecovery.map((r:any)=>r.kind),
       replacementLifecyclesVerified:fixture.replacementAcceptance.length,replacementHistoricalReportsPreserved:true,
       replacementObservationAndConsumptionPreserved:true,newNativePaymentPosted: true, newCommittedWitnessRecorded: true, retrySingleEffect: true,
       historicalWitnessPreserved: true, foreignUnwitnessedRejected: true, distinctClusterOrigin: true,
