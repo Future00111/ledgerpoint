@@ -1,3 +1,4 @@
+import { supplierPrefill } from './extraction/supplierPrefill';
 import { randomUUID } from 'node:crypto';
 import { canWriteDraft, fail, uuid } from '../financialDrafts/contract';
 import { document, hash, scope, transact, type Queryable } from '../accountingDocuments/core';
@@ -96,10 +97,19 @@ export async function listIntakeSources(company: string, actor: string, document
   }, true);
 }
 export async function getIntakeSource(company: string, actor: string, id: string) {
-  return transact(async q => {
+  const { source, content, can_manage } = await transact(async q => {
     await scope(q, company, actor);
-    return { source: await capture(q, company, id), can_manage: await canManage(q, company, actor), provider_status: providerStatus };
+    const can_manage = await canManage(q, company, actor);
+    const row = await capture(q, company, id, can_manage);
+    if (can_manage) verifyStoredEvidence(row);
+    return { source: metadata(row), can_manage, content: row.content as Buffer | undefined };
   }, true);
+  const suggestions = content && !source.document_id ? await supplierPrefill(content, source.media_type) : undefined;
+  if (suggestions) {
+    source.suggestions = suggestions;
+    source.review_scope = hash({ actor, company, id, revision: source.revision });
+  }
+  return { source, can_manage, provider_status: providerStatus };
 }
 export async function getIntakeContent(company: string, actor: string, id: string) {
   return transact(async q => {

@@ -207,6 +207,10 @@ test("invalidated receipts do not satisfy a claim and explicitly require review"
   const invalidated = { money: expected, quantity: "1", active: false };
   assert.deepEqual(claimProgress(expected, [invalidated]), { status: "needs_review", received: amount("0", "0", "0"), remaining: expected, received_quantity: "0" });
   assert.equal(claimProgress(expected, [invalidated, { ...invalidated, active: true }]).status, "needs_review");
+  const matchedReplacement = claimProgress(expected, [{...invalidated,replaced:true},{...invalidated,active:true}]);
+  assert.equal(matchedReplacement.status, "received");
+  assert.equal(matchedReplacement.received_quantity, "1");
+  assert.deepEqual(matchedReplacement.received, expected);
 });
 
 test("receipt quantities accumulate exactly to four decimal places", () => {

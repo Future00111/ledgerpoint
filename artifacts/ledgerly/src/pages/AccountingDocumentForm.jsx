@@ -75,6 +75,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
   const canEdit = canEditDrafts(capabilities) && (!captureMode || capture.canManage);
   const canPost = canPostDocuments(capabilities);
   const discountMode = meta.credit && Boolean(form.discount_adjustment || (!editId && requestedDiscount));
+  const editedCaptureFields = useRef(new Set());
   const manualDue = useRef(false);
   const [journal, setJournal] = useState({ status: 'idle', data: null, error: null });
   const settlement = useLedgerSnapshot(activeCompany?.id, undefined, undefined, doc?.status === 'posted');
@@ -95,10 +96,11 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
 
   useEffect(() => {
     const g = ++gen.current; const c = new AbortController();
+    editedCaptureFields.current.clear();
     manualDue.current = Boolean(editId);
     setReview(null);setDiscountPending(null);setObservationPending(false);setCreditPurpose('conditional-discount');
     setAgreement(blankAgreement()); evidenceRequest.current = null;
-    setCtx(null); setLoadedScope(null); setDoc(null); setForm(blankForm()); setExtra(blankExtra()); setDirty(false); setBusy(false); setError(null); setLegacy(false); setLoading(true); setOriginalDoc(null);
+    setCtx(null); setLoadedScope(null); setDoc(null); setForm(captureMode ? { ...blankForm(), issue_date: '', due_date: '' } : blankForm()); setExtra(blankExtra()); setDirty(false); setBusy(false); setError(null); setLegacy(false); setLoading(true); setOriginalDoc(null);
     if (!activeCompany) return () => c.abort();
     (async () => {
       try {
@@ -143,7 +145,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
           setOriginalDoc(original);
           setForm(f => ({ ...f, customer_id: original.source.customer_id, price_basis: original.source.price_basis, discount: null, line_items: copyOriginalLines(original),
             ...(requestedDiscount ? { discount_adjustment: discountAdjustment(original) } : {}) }));
-          setExtra(x => ({ ...x, original_id: original.id, original_line_refs: original.source.line_items.map((_, i) => i), effective_adjustment_date: today() }));
+          setExtra(x => ({ ...x, original_id: original.id, original_line_refs: original.source.line_items.map((_, i) => i), effective_adjustment_date: captureMode ? '' : today() }));
           setDirty(true);
         }
       } catch (e) { if (g === gen.current && !c.signal.aborted) setError(e); }
@@ -152,13 +154,44 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
     return () => { c.abort(); gen.current++; };
   }, [activeCompany?.id, editId, kind, requestedOriginal, requestedDiscount, requestedCapture, documentRefresh]);
 
+  useEffect(() => {
+    const suggestions = capture.source?.suggestions;
+    if (!captureMode || !currentContext || !suggestions || !capture.canManage) return;
+    const saved = window.history.state?.supplierPrefill;
+    const restored = saved?.scope === capture.source.review_scope && saved?.kind === kind ? saved : {};
+    const number = !editedCaptureFields.current.has('invoice_number');
+    const date = !editedCaptureFields.current.has('issue_date');
+    const sourceNumber = typeof restored.invoice_number === 'string' ? restored.invoice_number : suggestions.document_number;
+    const sourceDate = typeof restored.issue_date === 'string' ? restored.issue_date : suggestions.document_date;
+    setForm(previous => {
+      const updated = number ? { ...previous, invoice_number: sourceNumber } : previous;
+      if (!date) return updated;
+      const dated = changeDateField(updated, 'issue_date', sourceDate, manualDue.current, meta.credit);
+      if (meta.credit && !manualDue.current) dated.due_date = sourceDate;
+      return dated;
+    });
+    if (date && meta.credit) setExtra(previous => ({ ...previous, effective_adjustment_date: sourceDate }));
+  }, [captureMode, currentContext, capture.source?.suggestions, capture.canManage, meta.credit, kind]);
+
   if (legacy && currentContext) return canEdit && legacyFallback ? legacyFallback : <div className="workspace-page"><h1>Earlier draft</h1><p className="text-sm text-muted-foreground">This earlier draft cannot be edited in your current view. Your accounting access remains unchanged.</p><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link></div>;
   if (!activeCompany) return <p className="mx-auto max-w-xl rounded-xl border p-6 text-center">Select a company in <Link className="underline" to="/companies">Companies</Link> first.</p>;
-  if (!currentContext) return <div className="workspace-page"><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link><ErrorBox error={error} />{loading && <SkeletonRows rows={6} />}</div>;
+  if (!currentContext || (captureMode && capture.loading)) return <div className="workspace-page"><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link><ErrorBox error={error} />{(loading || capture.loading) && <SkeletonRows rows={6} />}</div>;
 
   const posted = doc?.status === 'posted';
   const touch = () => { setDirty(true); if (captureMode) capture.invalidateReview(); };
+  const rememberEdit = (field, value) => {
+    if (!captureMode || !['invoice_number', 'issue_date'].includes(field)) return;
+    editedCaptureFields.current.add(field);
+    const scope = capture.source?.review_scope;
+    if (!scope) return;
+    const state = window.history.state || {};
+    const previous = state.supplierPrefill;
+    const edits = previous?.scope === scope && previous?.kind === kind ? previous : { scope, kind };
+    try { window.history.replaceState({ ...state, supplierPrefill: { ...edits, [field]: value } }, ''); }
+    catch { /* In-memory edits still take precedence during this visit. */ }
+  };
   const change = (k, v) => {
+    rememberEdit(k, v);
     if (k === 'due_date') manualDue.current = true;
     if (k === 'customer_id' && agreement.enabled) { setAgreement(a => ({...a, receipt:null, attested:false})); evidenceRequest.current = null; setReview(null); setForm(f => ({...f, conditional_discount:null})); }
     touch(); setForm(f => changeDateField(f, k, v, manualDue.current, meta.credit));
@@ -174,6 +207,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
   const overQty = (i) => { const o = origLine(i); return o && Number(form.line_items[i].quantity) > Number(o.quantity); };
   const overPrice = (i) => { const o = origLine(i); return o && Number(form.line_items[i].unit_price) > Number(o.unit_price); };
   const changeExtra = (k, v) => {
+    if (k === 'effective_adjustment_date') rememberEdit('issue_date', v);
     touch();
     setExtra(x => ({ ...x, [k]: v }));
     if (k === 'effective_adjustment_date') setForm(f => ({ ...f, issue_date: v, due_date: f.due_date < v ? v : f.due_date }));
@@ -301,6 +335,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       if (!stillCurrent()) return;
       setDiscountPending(null);
       setDoc({ ...doc, status: 'posted', journal_id: r.journal_id });
+      if (kind === 'supplier_credit_note' && editId) setDocumentRefresh(value => value + 1);
       setReview(null);
       toast({ title: r.status === 'duplicate' ? 'Already posted' : 'Posted to accounts', description: 'Journal recorded.' });
     } catch (err) { if (stillCurrent()) setError(err); } finally { if (stillCurrent()) setBusy(false); }
@@ -320,7 +355,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
 
   const retryObservation=async()=>{const started={scope:scopeKey,generation:gen.current};const current=()=>isCurrentDocumentRequest(started,{scope:latestScope.current,generation:gen.current});setBusy(true);try {await accounting.observeConditionalOriginal(activeCompany.id,doc.id);if(current()){setObservationPending(false);setError(null);}}catch(e){if(current())setError(e);}finally{if(current())setBusy(false);}};
   const recoveryControls=<DiscountRecoveryNotice pending={discountPending} busy={busy} onRecover={recoverDiscount}/>;
-  if (posted && !loading && currentContext) return <>{recoveryControls}{meta.credit && !discountPending && <p><Link className="underline" to="/payments">View payment balances and review a separate refund</Link>. Posting a credit does not send a refund.</p>}{observationPending && <section role="status"><p>Original posted. Confirm its committed terms before recording qualifying payments.</p><Button disabled={busy} onClick={retryObservation}>Confirm committed terms</Button></section>}<PostedDocument doc={doc} kind={kind} company={activeCompany} journal={journal} settlement={settlement} openItem={openItem} error={error} capabilities={capabilities} sourceReturn={sourceReturn} onCorrectionSaved={() => { toast({ title: 'Correction posted', description: 'The original and payment history are preserved.' }); settlement.refresh(); setDocumentRefresh(value => value + 1); }} /></>;
+  if (posted && !loading && currentContext) return <>{recoveryControls}{meta.credit && !discountPending && <p><Link className="underline" to="/payments">View payment balances and review a separate refund</Link>. Posting a credit does not send a refund.</p>}{observationPending && <section role="status"><p>Original posted. Confirm its committed terms before recording qualifying payments.</p><Button disabled={busy} onClick={retryObservation}>Confirm committed terms</Button></section>}<PostedDocument doc={doc} kind={kind} company={activeCompany} journal={journal} settlement={settlement} openItem={openItem} error={error} capabilities={capabilities} sourceReturn={sourceReturn} onReversalSaved={() => { settlement.refresh(); setDocumentRefresh(value => value + 1); }} onCorrectionSaved={() => { toast({ title: 'Correction posted', description: 'The original and payment history are preserved.' }); settlement.refresh(); setDocumentRefresh(value => value + 1); }} /></>;
 
   return (
     <form onSubmit={save} className="workspace-page">
@@ -352,7 +387,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       {!captureMode && doc && <SourceAttachments companyId={activeCompany.id} documentId={doc.id} />}
 
       {!posted && !canEditDrafts(capabilities) && <p className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">You have view-only access to this draft. Editing requires permission from your company owner.</p>}
-      {loading && <SkeletonRows rows={6} />}
+      {(loading || capture.loading) && <SkeletonRows rows={6} />}
 
       {!loading && ctx && (
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_350px]">

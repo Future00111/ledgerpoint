@@ -13,6 +13,7 @@ export interface ClaimReceipt {
   money: ClaimMoney;
   quantity: string;
   active: boolean;
+  replaced?: boolean;
 }
 
 const moneyFields = ["net_pence", "vat_pence", "gross_pence"] as const;
@@ -35,7 +36,7 @@ function checkedMoney(value: unknown, code = "CREDIT_CLAIM_MONEY_INVALID"): Clai
 }
 
 const sameMoney = (left: ClaimMoney, right: ClaimMoney) => moneyFields.every(field => left[field] === right[field]);
-const quantityText = (scaled: bigint) => {
+export const quantityText = (scaled: bigint) => {
   const fraction = (scaled % 10000n).toString().padStart(4, "0").replace(/0+$/, "");
   return `${scaled / 10000n}${fraction ? `.${fraction}` : ""}`;
 };
@@ -138,7 +139,7 @@ export function claimProgress(expectedInput: ClaimMoney, receipts: ClaimReceipt[
   for (const receipt of receipts) {
     if (!receipt || typeof receipt.active !== "boolean") fail(422, "CREDIT_CLAIM_RECEIPTS_INVALID");
     const value = checkedMoney(receipt.money), quantity = decimal(receipt.quantity, true);
-    if (!receipt.active) { invalidated = true; continue; }
+    if (!receipt.active) { if (!receipt.replaced) invalidated = true; continue; }
     activeCount++;
     totalQuantity += quantity;
     for (const field of moneyFields) totals[field] += BigInt(value[field]);
