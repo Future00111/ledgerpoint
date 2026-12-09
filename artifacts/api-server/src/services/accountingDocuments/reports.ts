@@ -1,10 +1,18 @@
+import { ordinarySupplierCreditReversals } from './supplierCreditReversal';
 import { paymentEvents, appliedTo, allocated, allocationSign, unappliedEffect, settlementAmounts, linkedCreditDocuments } from './settlement';
 import { fail, uuid } from "../financialDrafts/contract";
-import { transact, scope, sales, credit, supportedCompany, type Kind } from "./core";
+import { transact, scope, sales, credit, supportedCompany, type Kind, type Queryable } from "./core";
 import { movementAccounts, sections } from "./presentation";
 import { amendmentHistory, amendmentSchema } from './amendments';
 import { buildVatCoverage } from './vatCoverage';
 import { compensationHistory } from './conditionalCompensation';
+
+async function creditReversals(q:Queryable,company:string,credit:any) {
+  const compensation=await compensationHistory(q,company,credit);
+  const ordinary=await ordinarySupplierCreditReversals(q,company,credit);
+  return [...compensation.map(r=>({...r,movement_kind:'conditional_discount_compensation'})),
+    ...ordinary.map(r=>({...r,movement_kind:'ordinary_supplier_credit_reversal'}))];
+}
 
 const signed=(row:any)=>BigInt(row.debit_minor)-BigInt(row.credit_minor);
 const lower=(value:unknown)=>String(value??"").toLowerCase();
@@ -16,6 +24,12 @@ export async function journal(company:string,actor:string,id:string) {
     const lines=await q.query(`SELECT l.*,a.code account_code,a.name account_name FROM canonical_journal_lines l
       JOIN chart_of_accounts a ON a.id=l.account_id AND a.company_id=l.company_id
       WHERE l.company_id=$1 AND l.journal_entry_id=$2 ORDER BY l.line_number`,[company,id]);
+    if (entry.rows[0].posting_kind==='ordinary_supplier_credit_reversal') {
+      const sources=(await q.query("SELECT * FROM accounting_document_sources WHERE company_id=$1 AND kind='supplier_credit_note' AND journal_id=$2",[company,entry.rows[0].reversal_of_id])).rows;
+      if(sources.length!==1 || !(await ordinarySupplierCreditReversals(q,company,sources[0])).some(r=>r.journal_id===entry.rows[0].id))
+        fail(503,'SUPPLIER_CREDIT_REVERSAL_HISTORY_INVALID');
+      Object.assign(entry.rows[0],{document_id:sources[0].id,document_kind:sources[0].kind,movement_kind:'ordinary_supplier_credit_reversal'});
+    }
     if (await amendmentSchema(q)) {
       const sources=(await q.query(`SELECT d.* FROM accounting_document_amendments a
         JOIN accounting_document_sources d ON d.company_id=a.company_id AND d.id=a.document_id
@@ -110,12 +124,12 @@ export async function reports(company:string,actor:string,from:string,to:string,
       const amendments=history?.rows.filter(row=>row.effective_date<=to)??[];
       const current=history?.current??d;
       const sign=credit(d.kind)?-1n:1n;
-      const compensation=credit(d.kind)?await compensationHistory(q,company,d):[];
+      const compensation=credit(d.kind)?await creditReversals(q,company,d):[];
       const facts=[{journal_id:d.journal_id,date:d.posting_date,recorded_at:d.journal_created_at,money:d.money,movement_kind:'original'},
         ...amendments.map(row=>({journal_id:row.journal_id,date:row.effective_date,recorded_at:row.created_at,money:row.delta_money,movement_kind:'financial_correction'})),
         ...compensation.filter(row=>row.effective_date<=to).map(row=>({journal_id:row.journal_id,date:row.effective_date,
           recorded_at:row.created_at,money:Object.fromEntries(['net_pence','vat_pence','gross_pence'].map(k=>[k,(-BigInt(d.money[k])).toString()])),
-          movement_kind:'conditional_discount_compensation'}))];
+          movement_kind:row.movement_kind}))];
       const party=(await q.query(`SELECT name FROM ${sales(d.kind)?"customers":"suppliers"} WHERE company_id=$1 AND id=$2`,[company,d.party_id])).rows[0];
       if(!party) fail(503,"REPORT_PARTY_MISSING");
       const p=parties.get(d.party_id)??{party_id:d.party_id,party_name:party.name,
@@ -154,8 +168,8 @@ export async function reports(company:string,actor:string,from:string,to:string,
         const amounts=settlementAmounts(current.money.gross_pence,credited.toString(),paid.toString());
         const remaining=BigInt(amounts.open_minor);
         const compensationRows=(await Promise.all(docs.filter(c=>c.original_id===d.id).map(async c=>
-          (await compensationHistory(q,company,c)).filter(row=>row.effective_date<=to).map(row=>({
-            id:row.request_id,kind:'conditional_discount_compensation',document_id:d.id,document_kind:d.kind,
+          (await creditReversals(q,company,c)).filter(row=>row.effective_date<=to).map(row=>({
+            id:row.request_id,kind:row.movement_kind,document_id:d.id,document_kind:d.kind,
             source_type:d.kind,source_id:d.id,number:c.number,date:row.effective_date,recorded_at:row.created_at,
             journal_id:row.journal_id,amount_minor:(-BigInt(c.money.gross_pence)).toString(),
           }))))).flat();
@@ -224,7 +238,7 @@ export async function reports(company:string,actor:string,from:string,to:string,
       // The coverage contract calls all signed delta movements financial
       // corrections; preserve the precise compensation kind in report/history.
       vat,vat_coverage:buildVatCoverage({from,to,vat,movements:postedDocuments.map(m=>
-        m.movement_kind==='conditional_discount_compensation'?{...m,movement_kind:'financial_correction',
+        ['conditional_discount_compensation','ordinary_supplier_credit_reversal'].includes(m.movement_kind)?{...m,movement_kind:'financial_correction',
           adjustment_kind:m.movement_kind}:m)}),
       party_balances:[...parties.values()].map(({balance,unapplied,...p})=>({...p,balance_minor:balance.toString(),
         unapplied_minor:unapplied.toString(),net_balance_minor:(balance-unapplied).toString()})),

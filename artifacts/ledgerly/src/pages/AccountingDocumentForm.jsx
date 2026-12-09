@@ -301,6 +301,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       if (!stillCurrent()) return;
       setDiscountPending(null);
       setDoc({ ...doc, status: 'posted', journal_id: r.journal_id });
+      if (kind === 'supplier_credit_note' && editId) setDocumentRefresh(value => value + 1);
       setReview(null);
       toast({ title: r.status === 'duplicate' ? 'Already posted' : 'Posted to accounts', description: 'Journal recorded.' });
     } catch (err) { if (stillCurrent()) setError(err); } finally { if (stillCurrent()) setBusy(false); }
@@ -320,7 +321,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
 
   const retryObservation=async()=>{const started={scope:scopeKey,generation:gen.current};const current=()=>isCurrentDocumentRequest(started,{scope:latestScope.current,generation:gen.current});setBusy(true);try {await accounting.observeConditionalOriginal(activeCompany.id,doc.id);if(current()){setObservationPending(false);setError(null);}}catch(e){if(current())setError(e);}finally{if(current())setBusy(false);}};
   const recoveryControls=<DiscountRecoveryNotice pending={discountPending} busy={busy} onRecover={recoverDiscount}/>;
-  if (posted && !loading && currentContext) return <>{recoveryControls}{meta.credit && !discountPending && <p><Link className="underline" to="/payments">View payment balances and review a separate refund</Link>. Posting a credit does not send a refund.</p>}{observationPending && <section role="status"><p>Original posted. Confirm its committed terms before recording qualifying payments.</p><Button disabled={busy} onClick={retryObservation}>Confirm committed terms</Button></section>}<PostedDocument doc={doc} kind={kind} company={activeCompany} journal={journal} settlement={settlement} openItem={openItem} error={error} capabilities={capabilities} sourceReturn={sourceReturn} onCorrectionSaved={() => { toast({ title: 'Correction posted', description: 'The original and payment history are preserved.' }); settlement.refresh(); setDocumentRefresh(value => value + 1); }} /></>;
+  if (posted && !loading && currentContext) return <>{recoveryControls}{meta.credit && !discountPending && <p><Link className="underline" to="/payments">View payment balances and review a separate refund</Link>. Posting a credit does not send a refund.</p>}{observationPending && <section role="status"><p>Original posted. Confirm its committed terms before recording qualifying payments.</p><Button disabled={busy} onClick={retryObservation}>Confirm committed terms</Button></section>}<PostedDocument doc={doc} kind={kind} company={activeCompany} journal={journal} settlement={settlement} openItem={openItem} error={error} capabilities={capabilities} sourceReturn={sourceReturn} onReversalSaved={() => { settlement.refresh(); setDocumentRefresh(value => value + 1); }} onCorrectionSaved={() => { toast({ title: 'Correction posted', description: 'The original and payment history are preserved.' }); settlement.refresh(); setDocumentRefresh(value => value + 1); }} /></>;
 
   return (
     <form onSubmit={save} className="workspace-page">

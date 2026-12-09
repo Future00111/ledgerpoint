@@ -1,3 +1,4 @@
+import { assertAfterSupplierReversals } from './supplierCreditReversal';
 import { randomUUID } from 'node:crypto';
 import { conditionalPaymentSnapshot, observePaymentOutcome, assertConditionalPaymentMutation } from './conditionalDiscount';
 import { hasConditionalCompensationAuthority } from './conditionalCompensation';
@@ -250,6 +251,7 @@ async function plan(q:Queryable,company:string,actor:string,b:ReturnType<typeof 
   for(const a of b.allocations) {
     const d=await documentOpen(q,company,a.document_id,events);
     if(d.party_id!==b.party_id || d.kind!==(customer?'sales_invoice':'purchase_bill')) fail(422,'ALLOCATION_PARTY_MISMATCH');
+    await assertAfterSupplierReversals(q,company,d.id,b.date);
     if(d.posting_date>b.date) fail(409,'DATE_PRECEDES_DOCUMENT');
     if(d.latest_correction_date && d.latest_correction_date>b.date) fail(409,'DATE_PRECEDES_SETTLEMENT_ACTIVITY');
     // Do not let a backdated event invalidate a later allocation or credit.

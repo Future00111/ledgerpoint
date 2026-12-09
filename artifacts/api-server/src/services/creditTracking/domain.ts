@@ -13,6 +13,7 @@ export interface ClaimReceipt {
   money: ClaimMoney;
   quantity: string;
   active: boolean;
+  replaced?: boolean;
 }
 
 const moneyFields = ["net_pence", "vat_pence", "gross_pence"] as const;
@@ -138,7 +139,7 @@ export function claimProgress(expectedInput: ClaimMoney, receipts: ClaimReceipt[
   for (const receipt of receipts) {
     if (!receipt || typeof receipt.active !== "boolean") fail(422, "CREDIT_CLAIM_RECEIPTS_INVALID");
     const value = checkedMoney(receipt.money), quantity = decimal(receipt.quantity, true);
-    if (!receipt.active) { invalidated = true; continue; }
+    if (!receipt.active) { if (!receipt.replaced) invalidated = true; continue; }
     activeCount++;
     totalQuantity += quantity;
     for (const field of moneyFields) totals[field] += BigInt(value[field]);

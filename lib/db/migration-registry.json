@@ -302,6 +302,15 @@
         "credit-tracking"
       ],
       "sha256": "e5dde1e646210201e2782d663f26252d8959d7ea4da052ad7d76120cdb5e9a3c"
+    },
+    {
+      "id": "credit-receipt-replacements",
+      "path": "lib/db/migrations/credit-receipt-replacements.review.sql",
+      "contractVersion": 1,
+      "dependencies": [
+        "credit-return-cycles"
+      ],
+      "sha256": "106ccc3f222b8a0fea940fee4a809d760db6b0ba97b4c3437886607f59d66bd0"
     }
   ],
   "securityOverlay": {
