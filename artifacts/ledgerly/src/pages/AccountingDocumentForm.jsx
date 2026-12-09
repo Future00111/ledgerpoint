@@ -175,7 +175,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
 
   if (legacy && currentContext) return canEdit && legacyFallback ? legacyFallback : <div className="workspace-page"><h1>Earlier draft</h1><p className="text-sm text-muted-foreground">This earlier draft cannot be edited in your current view. Your accounting access remains unchanged.</p><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link></div>;
   if (!activeCompany) return <p className="mx-auto max-w-xl rounded-xl border p-6 text-center">Select a company in <Link className="underline" to="/companies">Companies</Link> first.</p>;
-  if (!currentContext) return <div className="workspace-page"><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link><ErrorBox error={error} />{loading && <SkeletonRows rows={6} />}</div>;
+  if (!currentContext || (captureMode && capture.loading)) return <div className="workspace-page"><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link><ErrorBox error={error} />{(loading || capture.loading) && <SkeletonRows rows={6} />}</div>;
 
   const posted = doc?.status === 'posted';
   const touch = () => { setDirty(true); if (captureMode) capture.invalidateReview(); };
@@ -387,7 +387,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       {!captureMode && doc && <SourceAttachments companyId={activeCompany.id} documentId={doc.id} />}
 
       {!posted && !canEditDrafts(capabilities) && <p className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">You have view-only access to this draft. Editing requires permission from your company owner.</p>}
-      {loading && <SkeletonRows rows={6} />}
+      {(loading || capture.loading) && <SkeletonRows rows={6} />}
 
       {!loading && ctx && (
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_350px]">
