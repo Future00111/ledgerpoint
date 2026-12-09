@@ -127,6 +127,8 @@
   .workspace-table td { @apply border-b px-4 py-3; }
   .workspace-table tbody tr:last-child td { @apply border-b-0; }
   .workspace-table tbody tr:hover { @apply bg-primary/[0.025]; }
+  .workspace-disclosure { @apply flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm font-semibold text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6; }
+  .workspace-disclosure::-webkit-details-marker { display: none; }
   .workspace-metrics { @apply overflow-hidden rounded-xl border bg-card; }
   .workspace-metrics > * { @apply min-w-0; }
   .workspace-topbar { box-shadow: 0 1px 2px rgb(18 43 58 / 4%); }

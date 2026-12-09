@@ -13,6 +13,26 @@ import { ChevronsLeft, LogOut, Search } from 'lucide-react';
 const itemClass = 'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 const idleClass = 'text-muted-foreground hover:bg-muted/70 hover:text-foreground';
 
+// Group the existing, permission-filtered routes without changing their canonical catalogue.
+const [today] = EVERYDAY_ROUTES;
+const byKey = Object.fromEntries(SECTIONS.map(section => [section.key, section]));
+const sectionItems = key => byKey[key].items;
+const originalLabels = new Map(SECTIONS.flatMap(section => section.items.map(item => [item, section.label])));
+const postingSetup = sectionItems('accounting').find(item => item.path === '/accounting/setup');
+const menuSections = [
+  byKey.dashboard,
+  { ...byKey.sales, keepGroup: true },
+  { ...byKey.purchases, keepGroup: true, items: [...sectionItems('documents'), ...sectionItems('purchases')] },
+  { ...byKey.banking, keepGroup: true },
+  { ...byKey.reports, keepGroup: true, items: [...sectionItems('reports'), ...sectionItems('accounting').filter(item => item !== postingSetup)] },
+  { ...byKey.payroll, key: 'payroll-tax', label: 'Payroll & Tax', keepGroup: true, items: [...sectionItems('payroll'), ...sectionItems('personal-tax')] },
+  byKey['ai-accountant'],
+  byKey.automation,
+  byKey.dev,
+  { ...byKey.settings, keepGroup: true, separate: true, items: [...sectionItems('settings'), postingSetup] },
+];
+const menuSectionFor = path => path && menuSections.find(section => section.items.some(item => item.path === path))?.key;
+
 export default function Sidebar({ collapsed = false, setCollapsed, tablet = false, mobile = false, onNavigate = () => {}, onOpenNavigation, initialSection }) {
   const location = useLocation();
   const [menuSearch, setMenuSearch] = useState('');
@@ -22,9 +42,14 @@ export default function Sidebar({ collapsed = false, setCollapsed, tablet = fals
   const canDev = canAccessDevTools(user);
   const activeItem = findActiveItem(location.pathname);
   const query = menuSearch.trim().toLowerCase();
-  const { everyday, more } = navigationGroups(SECTIONS, EVERYDAY_ROUTES, { canDev, showPlanned, query, companyRole: roles[activeCompany?.id] });
-  const [openSection, setOpenSection] = useState(initialSection ?? activeItem?.sectionKey);
-  useEffect(() => { setOpenSection(findActiveItem(location.pathname)?.sectionKey); setMenuSearch(''); }, [location.pathname]);
+  const { everyday, more } = navigationGroups(menuSections, query ? [] : [today], {
+    canDev, showPlanned: showPlanned || Boolean(query), companyRole: roles[activeCompany?.id],
+  });
+  const visibleMenu = query ? more.map(section => ({ ...section, items: section.items.filter(item =>
+    [section.label, originalLabels.get(item)].some(label => `${label} ${item.label}`.toLowerCase().includes(query)),
+  ) })).filter(section => section.items.length) : more;
+  const [openSection, setOpenSection] = useState(initialSection ?? menuSectionFor(activeItem?.path));
+  useEffect(() => { setOpenSection(menuSectionFor(findActiveItem(location.pathname)?.path)); setMenuSearch(''); }, [location.pathname]);
   useEffect(() => { if (initialSection) setOpenSection(initialSection); }, [initialSection]);
   const handleSectionClick = section => {
     if (tablet) { onOpenNavigation?.(section.key); return; }
@@ -44,7 +69,7 @@ export default function Sidebar({ collapsed = false, setCollapsed, tablet = fals
       <Search className="h-4 w-4 shrink-0" aria-hidden="true" /><input aria-label="Find a feature" placeholder="Find a feature…" value={menuSearch} onChange={event => setMenuSearch(event.target.value)} className="h-11 w-full min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none" />
     </label></div>}
     <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-3" aria-label="Main navigation">
-      <NavigationLinks everyday={everyday} sections={more} activePath={activeItem?.path} collapsed={collapsed} mobile={mobile} query={query} openSection={openSection} onSectionClick={handleSectionClick} onNavigate={onNavigate} />
+      <NavigationLinks everyday={everyday} sections={visibleMenu} activePath={activeItem?.path} collapsed={collapsed} mobile={mobile} query={query} openSection={openSection} onSectionClick={handleSectionClick} onNavigate={onNavigate} />
     </nav>
     {!collapsed && <button type="button" onClick={() => setShowPlanned(value => !value)} aria-pressed={showPlanned} className="mx-4 mb-2 min-h-11 rounded-xl px-2 text-left text-xs text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{showPlanned ? 'Hide planned tools' : 'Show planned tools'}</button>}
     <div className="flex shrink-0 items-center gap-1 border-t p-3">

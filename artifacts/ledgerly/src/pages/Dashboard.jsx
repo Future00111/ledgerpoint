@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Receipt, FileText, Wallet, Sparkles, SlidersHorizontal, CalendarDays, CheckCircle2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Receipt, FileText, Wallet, Sparkles, SlidersHorizontal, CalendarDays, CheckCircle2, ChevronDown, FileUp } from 'lucide-react';
 import { useCompany } from '@/lib/useCompany';
 import { useLedgerSnapshot, sumMinor } from '@/lib/useLedgerSnapshot';
 import { docPath } from '@/api/accountingDocuments.mjs';
@@ -9,8 +9,6 @@ import { useAsk } from '@/components/ask/AskProvider';
 import CustomDashboard from './CustomDashboard';
 import PageHeader from '@/components/workspace/PageHeader';
 import EmptyState from '@/components/workspace/EmptyState';
-import DailyWork from '@/features/workspaceNavigation/DailyWork';
-import { DailyTaskQueue } from '@/features/workspaceNavigation/DailyTaskQueue';
 import { useWorkspaceCapabilities } from '@/features/workspaceNavigation/WorkspaceCapabilities';
 
 function Metric({ label, value, detail, to, icon: Icon }) {
@@ -49,17 +47,34 @@ export default function Dashboard() {
   const overdue = invoices.filter(r => r.due_date < s.to);
   const draftInvoices = d?.drafts.filter(r => r.kind === 'sales_invoice') ?? [];
   const draftBills = d?.drafts.filter(r => r.kind === 'purchase_bill') ?? [];
-  return <div className="workspace-page">
-    <PageHeader eyebrow={activeCompany.name} title="Today" description="Your paperwork, priorities and business balances." actions={viewToggle} />
-    <DailyWork />
+  const tasks = [
+    { label: 'Overdue invoices', count: overdue.length, to: '/invoices?status=overdue' },
+    { label: 'Invoice drafts', count: draftInvoices.length, to: '/invoices?status=draft' },
+    { label: 'Bill drafts', count: draftBills.length, to: '/bills?status=draft' },
+  ];
+  const pending = tasks.filter(task => task.count > 0);
+  return <div className="workspace-page max-w-5xl">
+    <PageHeader eyebrow={activeCompany.name} title="Today" actions={viewToggle} />
+    {permissions.drafts ? <div className="flex flex-col gap-2 sm:flex-row" aria-label="Start work">
+      <Button asChild className="min-h-12 px-5"><Link to="/documents"><FileUp aria-hidden="true" />Upload a bill</Link></Button>
+      <Button asChild variant="outline" className="min-h-12 bg-card px-5"><Link to="/invoices/new"><Plus aria-hidden="true" />Create an invoice</Link></Button>
+    </div> : <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline" to="/documents">View supplier source files</Link>}
     <ErrorBox error={s.error} onRetry={s.refresh} />
     {!d && !s.error && <SkeletonRows rows={5} />}
     {d && <>
-      <DailyTaskQueue tasks={[
-        { label: 'Overdue invoices', count: overdue.length, detail: 'Follow up or record a payment', to: '/invoices?status=overdue', icon: ArrowDownLeft, urgent: true },
-        { label: 'Invoice drafts', count: draftInvoices.length, detail: 'Check the details before posting', to: '/invoices?status=draft', icon: FileText },
-        { label: 'Bill drafts', count: draftBills.length, detail: 'Review your supplier purchases', to: '/bills?status=draft', icon: Receipt },
-      ]} />
+      <section className="workspace-panel" aria-labelledby="attention-heading">
+        <div className="workspace-panel-header"><h2 id="attention-heading" className="text-lg font-semibold tracking-tight">Needs your attention</h2></div>
+        <ul className="divide-y">
+          {pending.map(task => <li key={task.to}><Link to={task.to} className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-muted/40 sm:px-6">
+            <span className="flex-1 text-sm font-medium">{task.label}</span>
+            <span className="font-semibold tabular-nums text-primary">{task.count}</span><ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link></li>)}
+          {!pending.length && <li className="px-4 py-4 text-sm text-muted-foreground sm:px-6">No overdue invoices or drafts to review.</li>}
+        </ul>
+      </section>
+      <details className="group rounded-xl border bg-card">
+        <summary className="workspace-disclosure"><span>More details</span><ChevronDown aria-hidden="true" className="h-4 w-4 group-open:rotate-180" /></summary>
+        <div className="space-y-5 border-t p-4 sm:p-6">
       <section className="space-y-3" aria-label="Business snapshot">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold tracking-tight">Your business in numbers</h2><p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />Year to date · {s.from} — {s.to}</p></div>{permissions.drafts && <Button asChild variant="outline" className="min-h-11 rounded-xl bg-white"><Link to="/invoices/new"><Plus aria-hidden="true" />New invoice</Link></Button>}</div>
         <div className="workspace-metrics grid sm:grid-cols-2 xl:grid-cols-4" aria-label="Business balances">
@@ -76,6 +91,8 @@ export default function Dashboard() {
         <section className="flex flex-col items-start rounded-xl border border-primary/15 bg-primary/[0.06] p-5 sm:p-6"><span className="flex items-center gap-2 text-xs font-semibold text-primary"><Sparkles className="h-4 w-4" aria-hidden="true" />Ask Ledgerly</span><h2 className="mt-3 text-lg font-semibold tracking-tight">Make sense of your numbers.</h2><p className="mb-4 mt-2 flex-1 text-sm leading-6 text-muted-foreground">Ask a question about a figure or find your next step.</p><Button variant="outline" className="min-h-11 rounded-xl bg-white" onClick={() => openAsk()}>Ask a question<ArrowRight aria-hidden="true" /></Button></section>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">Figures come from posted accounts. Drafts are excluded from balances; payments and credits reduce the amount outstanding.</p>
+        </div>
+      </details>
     </>}
   </div>;
 }
