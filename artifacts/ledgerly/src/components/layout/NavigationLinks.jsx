@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { ChevronDown } from 'lucide-react';
 
-const itemClass = 'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
-const selectedClass = 'bg-primary/10 font-semibold text-primary';
+const itemClass = 'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+const selectedClass = 'workspace-nav-current font-semibold text-primary';
 const idleClass = 'text-muted-foreground hover:bg-muted/70 hover:text-foreground';
 
 export function NavigationLinks({ everyday, sections, activePath, collapsed, mobile, query, openSection, onSectionClick, onNavigate = () => {} }) {
@@ -13,7 +13,6 @@ export function NavigationLinks({ everyday, sections, activePath, collapsed, mob
     return <Link key={item.path} to={item.path} onClick={onNavigate} aria-current={active ? 'page' : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}
       className={cn(itemClass, collapsed && 'justify-center px-0', active ? selectedClass : idleClass)}>
       {Icon && <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />}{!collapsed && <span className="flex-1">{item.label}</span>}
-      {!collapsed && active && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
     </Link>;
   };
   return <>

@@ -6,31 +6,31 @@
 
 @layer base {
   :root {
-    --background: 150 14% 97%;
-    --foreground: 163 24% 13%;
+    --background: 205 27% 96%;
+    --foreground: 212 36% 15%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
-    --primary: 166 72% 27%;
+    --primary: 174 75% 24%;
     --primary-foreground: 210 40% 98%;
     --secondary: 210 40% 96%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 150 16% 94%;
-    --muted-foreground: 160 8% 39%;
-    --accent: 153 27% 94%;
+    --muted: 205 24% 92%;
+    --muted-foreground: 209 17% 38%;
+    --accent: 173 39% 92%;
     --accent-foreground: 222 47% 11%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 210 40% 98%;
-    --border: 150 12% 87%;
-    --input: 210 16% 83%;
-    --ring: 166 72% 27%;
+    --border: 205 21% 86%;
+    --input: 207 19% 77%;
+    --ring: 174 75% 24%;
     --chart-1: 221 83% 53%;
     --chart-2: 160 84% 39%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
-    --radius: 0.75rem;
+    --radius: 0.625rem;
     --font-heading: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -89,14 +89,15 @@
   100% { transform: translateX(100%); }
 }
 
-/* Ledgerly workspace: a quiet canvas, clear action hierarchy and readable figures. */
+
 @layer components {
-  .workspace-page { @apply mx-auto w-full max-w-[1440px] space-y-6 pb-12; }
-  .workspace-heading { @apply flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between; }
-  .workspace-eyebrow { @apply mb-2 text-xs font-medium tracking-wide text-primary; }
-  .workspace-title { @apply text-[28px] font-semibold leading-tight tracking-[-0.035em] sm:text-4xl; }
+  .workspace-main { @apply px-3 pb-8 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pt-7; }
+  .workspace-page { @apply mx-auto w-full min-w-0 max-w-[1380px] space-y-5 pb-10 sm:space-y-6; }
+  .workspace-heading { @apply flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between; }
+  .workspace-eyebrow { @apply mb-2 break-words text-xs font-semibold text-primary; }
+  .workspace-title { @apply break-words text-[28px] font-bold leading-tight tracking-[-0.035em] sm:text-4xl; }
   .workspace-description { @apply mt-2 max-w-2xl text-sm leading-6 text-muted-foreground; }
-  .workspace-heading-actions { @apply flex shrink-0 flex-wrap items-center gap-2 sm:pt-1; }
+  .workspace-heading-actions { @apply flex max-w-full flex-wrap items-center gap-2 lg:shrink-0 lg:pt-1; }
   .workspace-heading-actions > button, .workspace-heading-actions > a { @apply min-h-11; }
   .workspace-toolbar { @apply flex flex-col gap-3 rounded-xl border bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:p-4; }
   .workspace-actionbar { @apply flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 shadow-sm sm:p-4; }
@@ -106,10 +107,10 @@
   .page-heading h1 { @apply text-2xl font-semibold tracking-tight sm:text-3xl; }
   .page-heading p { @apply mt-2 text-sm text-muted-foreground; }
   .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground; }
-  .workspace-card { @apply rounded-2xl border bg-card shadow-[0_2px_8px_-5px_rgba(15,45,30,0.12)]; }
+  .workspace-card { @apply rounded-xl border bg-card shadow-[0_1px_2px_rgba(18,43,58,0.045)]; }
   .workspace-hero { @apply relative overflow-hidden rounded-2xl border border-primary/15 bg-[#e9f3ed] p-5 sm:p-7; }
-  .workspace-panel { @apply overflow-hidden rounded-2xl border bg-card; }
-  .workspace-panel-header { @apply flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-6; }
+  .workspace-panel { @apply min-w-0 overflow-hidden rounded-xl border bg-card; }
+  .workspace-panel-header { @apply flex flex-wrap items-center justify-between gap-3 border-b bg-background/35 px-4 py-3.5 sm:px-6; }
   .workspace-section-title { @apply text-base font-semibold tracking-tight; }
   .workspace-kicker { @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground; }
   .workspace-segmented { @apply flex flex-wrap gap-1 rounded-xl bg-muted p-1; }
@@ -122,16 +123,35 @@
   .document-tabs button[aria-selected="true"], .document-tabs button[aria-pressed="true"] { @apply border-primary text-primary; }
   .document-tabs button:focus-visible { @apply outline outline-2 outline-offset-[-4px] outline-primary; }
   .workspace-table { @apply w-full text-left text-sm; }
-  .workspace-table th { @apply whitespace-nowrap border-y bg-muted/40 px-5 py-3 text-xs font-medium text-muted-foreground; }
-  .workspace-table td { @apply border-b px-5 py-4; }
+  .workspace-table th { @apply whitespace-nowrap border-y bg-muted/65 px-4 py-3 text-xs font-semibold text-muted-foreground; }
+  .workspace-table td { @apply border-b px-4 py-3; }
   .workspace-table tbody tr:last-child td { @apply border-b-0; }
   .workspace-table tbody tr:hover { @apply bg-primary/[0.025]; }
-  .ledger-sidebar { background: #ffffff; color: #192a22; border-right: 1px solid hsl(var(--border)); }
-  .ledger-sidebar [aria-label="Switch company"] { background: #f4f7f4; color: #192a22; }
-  .ledger-sidebar [aria-label="Switch company"] svg { color: #486457; }
-  .ledger-sidebar a[href="/companies"] { color: #486457; }
-  .ledger-sidebar nav { scrollbar-color: #c0cec5 transparent; }
+  .workspace-metrics { @apply overflow-hidden rounded-xl border bg-card; }
+  .workspace-metrics > * { @apply min-w-0; }
+  .workspace-topbar { box-shadow: 0 1px 2px rgb(18 43 58 / 4%); }
+  .workspace-nav-current { @apply bg-primary/10; box-shadow: inset 3px 0 0 hsl(var(--primary)); }
+  .ledger-sidebar { @apply border-r bg-[#f8fafb] text-foreground; }
+  .ledger-sidebar [aria-label$="Switch company"] { @apply border-border bg-card text-foreground; }
+  .ledger-sidebar [aria-label$="Switch company"] svg { color: hsl(var(--muted-foreground)); }
+  .ledger-sidebar a[href="/companies"] { color: hsl(var(--muted-foreground)); }
+  .ledger-sidebar nav { scrollbar-color: #b9c8d1 transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+.workspace-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.workspace-form :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea):not(:disabled):not([aria-invalid="true"]) {
+  border-color: hsl(207 14% 54%);
+}
+.workspace-form :is(input, select, textarea):focus-visible:not(:disabled):not([aria-invalid="true"]) {
+  border-color: hsl(var(--ring));
+}
+@media (min-width: 640px) {
+  .workspace-form :is(input, select, textarea) { font-size: 0.875rem; }
 }

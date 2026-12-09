@@ -358,7 +358,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
   if (posted && !loading && currentContext) return <>{recoveryControls}{meta.credit && !discountPending && <p><Link className="underline" to="/payments">View payment balances and review a separate refund</Link>. Posting a credit does not send a refund.</p>}{observationPending && <section role="status"><p>Original posted. Confirm its committed terms before recording qualifying payments.</p><Button disabled={busy} onClick={retryObservation}>Confirm committed terms</Button></section>}<PostedDocument doc={doc} kind={kind} company={activeCompany} journal={journal} settlement={settlement} openItem={openItem} error={error} capabilities={capabilities} sourceReturn={sourceReturn} onReversalSaved={() => { settlement.refresh(); setDocumentRefresh(value => value + 1); }} onCorrectionSaved={() => { toast({ title: 'Correction posted', description: 'The original and payment history are preserved.' }); settlement.refresh(); setDocumentRefresh(value => value + 1); }} /></>;
 
   return (
-    <form onSubmit={save} className="workspace-page">
+    <form onSubmit={save} className="workspace-page workspace-form">
       {recoveryControls}
       <PageHeader eyebrow={`${meta.section} · ${meta.label}`}
         title={editId ? `${canEdit ? 'Edit draft' : 'View draft'} · ${form.invoice_number || meta.label}` : `${captureMode ? 'Prepare' : 'New'} ${discountMode ? 'discount credit' : meta.label.toLowerCase()}`}
@@ -390,7 +390,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       {(loading || capture.loading) && <SkeletonRows rows={6} />}
 
       {!loading && ctx && (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_350px]">
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(285px,330px)]">
           <fieldset disabled={posted || busy || loading || capture.busy || !canEdit} className="workspace-panel min-w-0">
             {meta.credit && (
               <section className="space-y-5 border-b p-5 last:border-b-0 sm:p-6">
