@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "revision": 641,
+  "revision": 642,
   "repository": "Future00111/ledgerpoint",
   "codeBranch": "codex/whole-product-first-sprint",
   "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6",
@@ -21,19 +21,19 @@
   },
   "checkpoint": {
     "ref": "refs/heads/codex/ledgerly-work-queue-state",
-    "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
+    "sha": "0e220171ada9b10224be3621633fbb5fd8bbfbb5",
     "evidence": [
       {
         "ref": "refs/heads/codex/ledgerly-work-queue-state",
-        "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
-        "path": "docs/development/candidates/failed-extraction-restore/priority.json"
+        "sha": "0e220171ada9b10224be3621633fbb5fd8bbfbb5",
+        "path": "docs/development/candidates/failed-extraction-restore/claim.json"
       }
     ],
     "runId": "restore-3234e988-c630-43cc-ae4e-f36c2e90904a",
-    "at": 1796825661596,
+    "at": 1796825702393,
     "codeHead": "a15572329274ec93bf9e1ba2e6727e4983c298a6"
   },
-  "updatedAt": 1796825661596,
+  "updatedAt": 1796825702393,
   "integrationPullRequest": 29,
   "standingDevelopmentApproval": {
     "approvedAt": "2026-11-17T13:32:29.938Z",
@@ -162,11 +162,11 @@
     "format": "ledgerpoint-queue-reference-v1",
     "repository": "Future00111/ledgerpoint",
     "ref": "refs/heads/codex/ledgerly-work-queue-state",
-    "sha": "9695dfd3296b126d9a339cb41e6a3133fe0ad8ee",
-    "path": "docs/development/candidates/failed-extraction-restore/priority.json",
-    "bytesSha256": "bc20c1a339785249a04980d8b966c7307aacbdc412ebbfeaff341ce6612b0dcc",
-    "queueSha256": "3aa82d734139ee8ae6fa75c891bbfcf52c5d72dc2b998f99fe49eaaf1a574b2f",
-    "revision": 973,
+    "sha": "0e220171ada9b10224be3621633fbb5fd8bbfbb5",
+    "path": "docs/development/candidates/failed-extraction-restore/claim.json",
+    "bytesSha256": "d54b0211ba71e49fd074b466cfbf3edd0837f6332f9b70cbb5ff6e76ed5a1bf8",
+    "queueSha256": "a7c184b220ae15a7e9f999f1a667594e8e52febedb84aeab04c09ffcd9dd7ac8",
+    "revision": 974,
     "catalogDigest": "e2062b766ab4d6c1925cec45996df85511974cc96a5873b02adbfe7392a3efbc"
   },
   "historyReference": {
