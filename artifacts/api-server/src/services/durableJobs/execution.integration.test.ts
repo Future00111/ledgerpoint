@@ -1,4 +1,5 @@
 import test,{before,after}from'node:test';import assert from'node:assert/strict';import{randomUUID}from'node:crypto';import{fork}from'node:child_process';import path from'node:path';import pg from'pg';
+import {readFileSync} from 'node:fs';
 import{disposableTarget,verifyTarget}from'./testTarget';
 const target=disposableTarget(),actor='synthetic-execution-owner';
 const admin=new pg.Pool({host:target.socket,port:55441,user:'w03_bootstrap',database:target.database,password:()=>'',ssl:false,options:'-c timezone=UTC'});
@@ -10,7 +11,10 @@ after(async()=>{try{if(financialBefore!==undefined)assert.equal(await financialC
 async function fixture(label='ordinary'){
  const company=randomUUID();await admin.query("INSERT INTO companies(id,name,country,base_currency,status) VALUES($1,$2,'GB','GBP','active')",[company,'Synthetic execution '+label]);
  await admin.query("INSERT INTO company_users(id,company_id,user_id,role,is_active) VALUES($1,$2,$3,'owner',true)",[randomUUID(),company,actor]);
- const source=(await intake.uploadIntakeSource(company,actor,{filename:'synthetic.pdf',media_type:'application/pdf',content_base64:Buffer.from('%PDF-1.7 synthetic execution '+randomUUID()).toString('base64')})).source;
+ const filename = label === 'restore failed' ? 'SYN-BILL-120.pdf' : 'synthetic.pdf';
+ const bytes = label === 'restore failed' ? readFileSync(path.join('tools/accounting-flow/fixtures', filename))
+   : Buffer.from('%PDF-1.7 synthetic execution ' + randomUUID());
+ const source=(await intake.uploadIntakeSource(company,actor,{filename,media_type:'application/pdf',content_base64:bytes.toString('base64')})).source;
  const body={request_id:randomUUID(),source_revision:source.revision,recipe:{provider:'synthetic',version:'1'},max_attempts:2};
  const queued=await service.enqueueIntakeJob(company,actor,source.id,body);
  return{company,source,body,job:queued.job,address:{company_id:company,job_id:queued.job.job_id}};
