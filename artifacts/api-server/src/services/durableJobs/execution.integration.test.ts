@@ -11,8 +11,8 @@ after(async()=>{try{if(financialBefore!==undefined)assert.equal(await financialC
 async function fixture(label='ordinary'){
  const company=randomUUID();await admin.query("INSERT INTO companies(id,name,country,base_currency,status) VALUES($1,$2,'GB','GBP','active')",[company,'Synthetic execution '+label]);
  await admin.query("INSERT INTO company_users(id,company_id,user_id,role,is_active) VALUES($1,$2,$3,'owner',true)",[randomUUID(),company,actor]);
- const filename = label === 'restore failed' ? 'SYN-BILL-120.pdf' : 'synthetic.pdf';
- const bytes = label === 'restore failed' ? readFileSync(path.join('tools/accounting-flow/fixtures', filename))
+ const filename = ['restore failed','restore retry available'].includes(label) ? 'SYN-BILL-120.pdf' : 'synthetic.pdf';
+ const bytes = filename === 'SYN-BILL-120.pdf' ? readFileSync(path.join('tools/accounting-flow/fixtures', filename))
    : Buffer.from('%PDF-1.7 synthetic execution ' + randomUUID());
  const source=(await intake.uploadIntakeSource(company,actor,{filename,media_type:'application/pdf',content_base64:bytes.toString('base64')})).source;
  const body={request_id:randomUUID(),source_revision:source.revision,recipe:{provider:'synthetic',version:'1'},max_attempts:2};
@@ -43,6 +43,18 @@ test('bounded retry uses trusted post-lock time and cancellation fences late res
  const limit=await fixture('restore failed');let clock=1000;const bounded=new Repository(8,()=>clock);
  for(let n=0;n<2;n++){const c=await bounded.claim(limit.address,clock,1000);if(c.kind!=='claimed')throw Error('bounded claim');clock+=1000;await bounded.settle(c.lease,{failure:{code:'TIMEOUT'}},clock);await bounded.releaseExecution(c.lease);clock+=1000;}
  assert.equal((await recover(limit)).job.status,'failed');assert.equal((await bounded.claim(limit.address,clock,1000)).kind,'not_runnable');
+});
+test('prepare a recoverable extraction with one attempt remaining for encrypted restore', async () => {
+ const f = await fixture('restore retry available');
+ const repo = new Repository(8, () => 1000);
+ const claim = await repo.claim(f.address, 1000, 30000);
+ assert.equal(claim.kind, 'claimed');
+ if (claim.kind !== 'claimed') throw Error('Expected an initial extraction attempt');
+ const outcome = await repo.settle(claim.lease, {failure:{code:'PROVIDER_UNAVAILABLE'}}, 1000);
+ assert.equal(outcome.status, 'retryable');
+ await repo.releaseExecution(claim.lease);
+ const {job} = await recover(f);
+ assert.equal(job.max_attempts - job.attempts.length, 1);
 });
 test('current access/source authority is rechecked and forged lease objects cannot settle or release',async()=>{
  const f=await fixture(),repo=new Repository(8);const c=await repo.claim(f.address,Date.now(),60000);if(c.kind!=='claimed')throw Error('claim');
