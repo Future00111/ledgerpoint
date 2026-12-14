@@ -1774,6 +1774,49 @@ test('uploaded supplier bill and linked credit reconcile to £108 due, £18 inpu
   }
 });
 
+test('supplier credit PDF prefill saves one linked draft without changing accounting reports', async () => {
+  const f = await fixture();
+  const bill = await create(f, 'purchase_bill', {
+    ...source(f.supplier, '12', '10'), invoice_number: 'SYN-BILL-120',
+  });
+  await post(f, bill);
+  const reportPath = '/accounting-reports?from=2026-10-01&to=2026-10-31';
+  const before = (await request(f.company, reportPath)).data;
+  const filename = 'SYN-CREDIT-12.pdf';
+  const bytes = await (await import('node:fs/promises')).readFile(path.join('tools/accounting-flow/fixtures', filename));
+  const upload = { filename, media_type: 'application/pdf', content_base64: bytes.toString('base64') };
+  const s = await captured(f, upload);
+  const sourcePath = `/document-intake/${s.id}`;
+  const prefill = (await request(f.company, sourcePath)).data.source.suggestions.supplier_credit;
+  assert.equal(prefill.status, 'ready');
+  assert.equal(prefill.document_number, 'SYN-CREDIT-12');
+  assert.equal(prefill.document_date, '2026-10-21');
+  assert.equal(prefill.envelope.original_id, bill.id);
+  assert.equal(prefill.envelope.source.customer_id, f.supplier);
+  assert.deepEqual(prefill.totals, { net_pence: '1000', vat_pence: '200', gross_pence: '1200' });
+  const intent = await captureReview(f, s, prefill.envelope);
+  assert.deepEqual((await request(f.company, reportPath)).data, before);
+
+  const saved = await request(f.company, `${sourcePath}/draft`, 'POST', intent, s.revision);
+  assert.equal(saved.status, 201, JSON.stringify(saved));
+  const { document: draft, source: linked } = saved.data;
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.journal_id, null);
+  assert.equal(draft.original_id, bill.id);
+  assert.equal(linked.id, s.id);
+  assert.equal(linked.document_id, draft.id);
+  const after = (await request(f.company, reportPath)).data;
+  assert.deepEqual(after.drafts.map((row: any) => [row.id, row.number]), [[draft.id, 'SYN-CREDIT-12']]);
+  assert.deepEqual({ ...after, drafts: before.drafts }, before);
+
+  const changedBytes = Buffer.concat([bytes, Buffer.from('\n% separate synthetic scan\n')]);
+  const duplicate = await captured(f, { ...upload, content_base64: changedBytes.toString('base64') });
+  const duplicatePrefill = (await request(f.company, `/document-intake/${duplicate.id}`)).data.source.suggestions.supplier_credit;
+  assert.equal(duplicatePrefill.status, 'duplicate');
+  assert.equal(duplicatePrefill.envelope, undefined);
+  assert.deepEqual((await request(f.company, reportPath)).data, after);
+});
+
 test('captured supplier credits retain original source rates and native settlement controls',async()=>{
   const f=await fixture(),bill=await create(f,'purchase_bill',source(f.supplier));await post(f,bill);
   const s=await captured(f),envelope={kind:'supplier_credit_note',purchase_vat_eligible:true,

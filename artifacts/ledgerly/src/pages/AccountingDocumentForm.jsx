@@ -76,6 +76,8 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
   const canPost = canPostDocuments(capabilities);
   const discountMode = meta.credit && Boolean(form.discount_adjustment || (!editId && requestedDiscount));
   const editedCaptureFields = useRef(new Set());
+  const captureFormTouched = useRef(false);
+  const appliedCreditProposal = useRef(null);
   const manualDue = useRef(false);
   const [journal, setJournal] = useState({ status: 'idle', data: null, error: null });
   const settlement = useLedgerSnapshot(activeCompany?.id, undefined, undefined, doc?.status === 'posted');
@@ -97,6 +99,8 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
   useEffect(() => {
     const g = ++gen.current; const c = new AbortController();
     editedCaptureFields.current.clear();
+    captureFormTouched.current = false;
+    appliedCreditProposal.current = null;
     manualDue.current = Boolean(editId);
     setReview(null);setDiscountPending(null);setObservationPending(false);setCreditPurpose('conditional-discount');
     setAgreement(blankAgreement()); evidenceRequest.current = null;
@@ -159,10 +163,27 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
     if (!captureMode || !currentContext || !suggestions || !capture.canManage) return;
     const saved = window.history.state?.supplierPrefill;
     const restored = saved?.scope === capture.source.review_scope && saved?.kind === kind ? saved : {};
+    const credit = kind === 'supplier_credit_note' ? suggestions.supplier_credit : null;
+    const ready = credit?.status === 'ready' && !requestedOriginal && !requestedDiscount &&
+      !captureFormTouched.current && Object.keys(restored).length === 0;
+    if (appliedCreditProposal.current === capture.source.review_scope) return;
+    if (ready) {
+      const envelope = credit.envelope;
+      const original = originals.find(item => item.id === envelope.original_id && item.revision === credit.original_revision);
+      if (original) {
+        appliedCreditProposal.current = capture.source.review_scope;
+        setOriginalDoc(original);
+        setForm({ ...blankForm(), ...envelope.source, payment_terms: String(envelope.source.payment_terms) });
+        setExtra({ ...blankExtra(), original_id: envelope.original_id, reason: envelope.reason,
+          original_line_refs: envelope.original_line_refs, effective_adjustment_date: envelope.effective_adjustment_date,
+          purchase_vat_eligible: envelope.purchase_vat_eligible });
+        return;
+      }
+    }
     const number = !editedCaptureFields.current.has('invoice_number');
     const date = !editedCaptureFields.current.has('issue_date');
-    const sourceNumber = typeof restored.invoice_number === 'string' ? restored.invoice_number : suggestions.document_number;
-    const sourceDate = typeof restored.issue_date === 'string' ? restored.issue_date : suggestions.document_date;
+    const sourceNumber = typeof restored.invoice_number === 'string' ? restored.invoice_number : (credit?.document_number ?? suggestions.document_number);
+    const sourceDate = typeof restored.issue_date === 'string' ? restored.issue_date : (credit?.document_date ?? suggestions.document_date);
     setForm(previous => {
       const updated = number ? { ...previous, invoice_number: sourceNumber } : previous;
       if (!date) return updated;
@@ -171,14 +192,20 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
       return dated;
     });
     if (date && meta.credit) setExtra(previous => ({ ...previous, effective_adjustment_date: sourceDate }));
-  }, [captureMode, currentContext, capture.source?.suggestions, capture.canManage, meta.credit, kind]);
+  }, [captureMode, currentContext, capture.source?.suggestions, capture.canManage, meta.credit, kind, originals, requestedOriginal, requestedDiscount]);
 
   if (legacy && currentContext) return canEdit && legacyFallback ? legacyFallback : <div className="workspace-page"><h1>Earlier draft</h1><p className="text-sm text-muted-foreground">This earlier draft cannot be edited in your current view. Your accounting access remains unchanged.</p><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link></div>;
   if (!activeCompany) return <p className="mx-auto max-w-xl rounded-xl border p-6 text-center">Select a company in <Link className="underline" to="/companies">Companies</Link> first.</p>;
   if (!currentContext || (captureMode && capture.loading)) return <div className="workspace-page"><Link className="text-primary underline" to={meta.path}>Back to {meta.plural.toLowerCase()}</Link><ErrorBox error={error} />{(loading || capture.loading) && <SkeletonRows rows={6} />}</div>;
 
+  const creditProposal = kind === 'supplier_credit_note' ? capture.source?.suggestions?.supplier_credit : null;
+  const creditPrefilled = appliedCreditProposal.current !== null && appliedCreditProposal.current === capture.source?.review_scope &&
+    extra.original_id === creditProposal?.envelope?.original_id;
   const posted = doc?.status === 'posted';
-  const touch = () => { setDirty(true); if (captureMode) capture.invalidateReview(); };
+  const touch = () => {
+    setDirty(true);
+    if (captureMode) { captureFormTouched.current = true; capture.invalidateReview(); }
+  };
   const rememberEdit = (field, value) => {
     if (!captureMode || !['invoice_number', 'issue_date'].includes(field)) return;
     editedCaptureFields.current.add(field);
@@ -410,7 +437,7 @@ export default function AccountingDocumentForm({ kind, legacyFallback = null }) 
 
       {!loading && ctx && (
         <div className={captureMode ? 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(300px,0.83fr)_minmax(0,1.17fr)]' : ''}>
-          {captureMode && <aside className="min-w-0 xl:sticky xl:top-0" aria-label="Original file"><CaptureSourceReview capture={capture} companyId={activeCompany.id} /></aside>}
+          {captureMode && <aside className="min-w-0 xl:sticky xl:top-0" aria-label="Original file"><CaptureSourceReview capture={capture} companyId={activeCompany.id} creditProposal={creditProposal} creditPrefilled={creditPrefilled} /></aside>}
           <div className={captureMode ? 'min-w-0 space-y-4' : 'grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(285px,330px)]'}>
           <fieldset disabled={posted || busy || loading || capture.busy || !canEdit} className="workspace-panel min-w-0">
             {meta.credit && (

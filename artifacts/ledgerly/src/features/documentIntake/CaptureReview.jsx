@@ -7,7 +7,7 @@ import { allAcknowledged } from './model.mjs';
 import { SourceCard } from './SourceFiles';
 import { sourceOpenPath } from './presentation.mjs';
 
-export function CaptureSourceReview({ capture, companyId }) {
+export function CaptureSourceReview({ capture, companyId, creditProposal, creditPrefilled }) {
   const [wide, setWide] = useState(false);
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -18,6 +18,7 @@ export function CaptureSourceReview({ capture, companyId }) {
     return () => query.removeEventListener('change', sync);
   }, []);
   const source = capture.source;
+  const sourceDate = creditProposal?.document_date || source?.suggestions?.document_date;
   return <section className="workspace-panel" aria-label="Source review">
     <h2 className="hidden border-b px-5 py-4 font-semibold xl:block">Original document</h2>
     {capture.error && <div className="space-y-2 p-4"><ErrorBox error={capture.error} onRetry={capture.refresh} />{!source && <p className="text-sm text-muted-foreground">No fields have been extracted.</p>}</div>}
@@ -26,7 +27,10 @@ export function CaptureSourceReview({ capture, companyId }) {
       <summary className="workspace-disclosure xl:hidden"><span>Open original<span className="block break-all text-xs font-normal text-muted-foreground">{source.filename}</span></span><ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" /></summary>
       <div className="space-y-3 border-t p-4 xl:border-t-0">
         <SourceCard source={source} companyId={companyId} compact showOriginal={wide || opened} />
-        {source.suggestions?.document_date && <p className="text-sm text-muted-foreground">Source issue date: {source.suggestions.document_date}</p>}
+        {sourceDate && <p className="text-sm text-muted-foreground">Source issue date: {sourceDate}</p>}
+        {creditPrefilled && <p role="status" className="text-sm text-primary">Credit details prefilled and matched to the original bill. Check the details before saving.</p>}
+        {creditProposal?.status === 'duplicate' && <p role="status" className="text-sm text-muted-foreground">A supplier credit with this number already exists. Check for a duplicate before saving.</p>}
+        {creditProposal && creditProposal.status !== 'duplicate' && !creditPrefilled && <p className="text-sm text-muted-foreground">Check any unfilled credit details against the original.</p>}
         {source.document_id && <p className="text-sm">This file already has a linked document. <Link className="text-primary underline" to={sourceOpenPath(source)}>Open the existing document</Link>.</p>}
         {!capture.canManage && !source.document_id && <p className="text-sm text-muted-foreground">You can view the source. Preparing a draft requires editing permission.</p>}
       </div>
