@@ -52,7 +52,7 @@ export default function AppLayout() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopHeader onToggleMobile={openNavigation} mobileOpen={mobileOpen} showCompanyContext={mode.collapsed || !mode.rail} />
         {selectionWarning && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-6">{selectionWarning}</div>}
-        <main id="workspace-main" ref={main} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto p-4 outline-none sm:p-6 lg:px-9 lg:py-8">{availability && <section aria-label="Feature availability" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <main id="workspace-main" ref={main} tabIndex={-1} className="workspace-main min-w-0 flex-1 overflow-y-auto outline-none">{availability && <section aria-label="Feature availability" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           <h2 className="font-semibold">{availability.title}</h2><p className="mt-1">{availability.message}</p>
           <Link className="mt-2 inline-block font-medium underline" to={availability.path}>{availability.label}</Link>
         </section>}<Outlet /></main>

@@ -1,9 +1,10 @@
-import { supplierPrefill } from './extraction/supplierPrefill';
+import { readSupplierCreditFields, supplierPrefill } from './extraction/supplierPrefill';
 import { randomUUID } from 'node:crypto';
-import { canWriteDraft, fail, uuid } from '../financialDrafts/contract';
+import { canWriteDraft, decimal, DraftError, fail, uuid } from '../financialDrafts/contract';
 import { document, hash, scope, transact, type Queryable } from '../accountingDocuments/core';
 import { calculateDocument, saveDocumentInTransaction } from '../accountingDocuments/documents';
-import { buildReviewedDraft, reviewDraft } from './draft';
+import { creditOriginal } from '../accountingDocuments/creditCapacity';
+import { buildReviewedDraft, reviewDraft, type NativeDraftEnvelope } from './draft';
 import { createEvidence, IntakeError, plainRecord, type CaptureMediaType, type EvidenceDescriptor } from './evidence';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -96,6 +97,82 @@ export async function listIntakeSources(company: string, actor: string, document
     return { sources: sources.rows, can_manage: await canManage(q, company, actor), provider_status: providerStatus };
   }, true);
 }
+const normaliseDescription = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function exactUnitPrice(minor: string, quantity: string) {
+  const scaledTotal = BigInt(minor) * 1000000n;
+  const scaledQuantity = decimal(quantity, true);
+  if (scaledTotal % scaledQuantity !== 0n) return null;
+  const unit = scaledTotal / scaledQuantity;
+  return `${unit / 10000n}.${String(unit % 10000n).padStart(4, '0')}`;
+}
+
+async function supplierCreditProposal(company: string, actor: string, id: string, revision: string,
+  credit: NonNullable<ReturnType<typeof readSupplierCreditFields>>) {
+  const { documentNumber, documentDate, evidence } = credit;
+  const fields = { document_number: documentNumber, document_date: documentDate };
+  const needsReview = { ...fields, status: 'needs_review' as const };
+  if (!evidence) return needsReview;
+
+  try {
+    return await transact(async q => {
+      // As with explicit review, use the company fence while validating
+      // authoritative totals. This path never creates a draft or journal.
+      await scope(q, company, actor, true, true);
+      const current = await capture(q, company, id);
+      if (current.document_id || current.revision !== revision) return needsReview;
+      const duplicate = await q.query(`SELECT id FROM accounting_document_sources
+        WHERE company_id=$1 AND kind='supplier_credit_note' AND lower(number)=lower($2) LIMIT 1`, [company, documentNumber]);
+      if (duplicate.rowCount) return { ...fields, status: 'duplicate' as const };
+
+      const bills = await q.query(`SELECT d.id,p.name FROM accounting_document_sources d
+        JOIN suppliers p ON p.company_id=d.company_id AND p.id=d.party_id
+        WHERE d.company_id=$1 AND d.kind='purchase_bill' AND d.status='posted'
+          AND lower(d.number)=lower($2) LIMIT 2`, [company, evidence.originalNumber]);
+      if (bills.rowCount !== 1) return needsReview;
+      const bill = bills.rows[0];
+      if (evidence.supplier && normaliseDescription(evidence.supplier) !== normaliseDescription(bill.name)) return needsReview;
+
+      const original = await creditOriginal(q, company, bill.id, documentDate);
+      // Conditional agreements have their own credit review flow.
+      if (original.source.conditional_discount) return needsReview;
+      const priceBasis = original.source.price_basis ?? 'excluding_vat';
+      const originalLines: NativeDraftEnvelope['source']['line_items'] = original.source.line_items;
+      const references: number[] = [];
+      const lineItems: NativeDraftEnvelope['source']['line_items'] = [];
+      for (const line of evidence.lineItems) {
+        const matches = originalLines.map((entry, i) => ({ entry, i })).filter(({ entry }) =>
+          !line.description || normaliseDescription(line.description) === normaliseDescription(entry.description));
+        if (matches.length !== 1 || references.includes(matches[0]!.i)) return needsReview;
+        const { entry, i } = matches[0]!;
+        const tax = original.tax_context.lines[i];
+        if (!tax || decimal(String(tax.rate), false) !== decimal(line.vatRate, false)) return needsReview;
+        const price = line.unitPrice ?? exactUnitPrice(priceBasis === 'including_vat' ? evidence.gross : evidence.net, line.quantity);
+        if (price === null) return needsReview;
+        references.push(i);
+        lineItems.push({ ...entry, quantity: line.quantity, unit_price: price });
+      }
+      const envelope: NativeDraftEnvelope = {
+        kind: 'supplier_credit_note', original_id: bill.id, original_line_refs: references,
+        reason: evidence.reason, adjustment_method: 'offset_outstanding', effective_adjustment_date: documentDate,
+        purchase_vat_eligible: original.purchase_vat_eligible === true,
+        source: {
+          contract: 'w03.draft.v1', currency: 'GBP', price_basis: priceBasis, customer_id: original.party_id,
+          invoice_number: documentNumber, issue_date: documentDate, due_date: documentDate, payment_terms: 0,
+          reference: evidence.originalNumber, notes: '', line_items: lineItems,
+        },
+      };
+      const native = await calculateDocument(q, company, envelope.kind, envelope);
+      if (native.money.net_pence !== evidence.net || native.money.vat_pence !== evidence.vat || native.money.gross_pence !== evidence.gross) return needsReview;
+      return { ...fields, status: 'ready' as const, envelope, original_revision: original.revision,
+        totals: { net_pence: evidence.net, vat_pence: evidence.vat, gross_pence: evidence.gross } };
+    });
+  } catch (error) {
+    if (error instanceof DraftError) return needsReview;
+    throw error;
+  }
+}
+
 export async function getIntakeSource(company: string, actor: string, id: string) {
   const { source, content, can_manage } = await transact(async q => {
     await scope(q, company, actor);
@@ -106,7 +183,8 @@ export async function getIntakeSource(company: string, actor: string, id: string
   }, true);
   const suggestions = content && !source.document_id ? await supplierPrefill(content, source.media_type) : undefined;
   if (suggestions) {
-    source.suggestions = suggestions;
+    const { credit, ...fields } = suggestions;
+    source.suggestions = credit ? { ...fields, supplier_credit: await supplierCreditProposal(company, actor, id, source.revision, credit) } : fields;
     source.review_scope = hash({ actor, company, id, revision: source.revision });
   }
   return { source, can_manage, provider_status: providerStatus };
