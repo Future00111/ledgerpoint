@@ -59,6 +59,56 @@ Replit is unavailable, Codex may continue safe eligible work under the same queu
 Replit must not initialise a competing queue or modify the running demo/database.
 Prepared packets hold no claim. All provider work stays within a bounded run.
 
+## One-time supplier prefill trial
+
+This exception takes effect only after maintainer adoption on the sprint and the
+project owner's explicit assignment of one named implementer. Record the name,
+sprint base commit and isolated feature branch in the assignment. Before work
+starts, the coordinator must verify read-only that no active claim, file lease
+or in-flight work overlaps the paths below and reserve them exclusively in
+worker dispatch for the duration of the trial. If exclusivity cannot be
+established or maintained, stop and hand back. Only this assignment may proceed
+without the usual highest-eligible queue claim and queue-backed file lease.
+The trial grants no queue or checkpoint write authority.
+
+The implementer owns only these paths for this assignment:
+
+- `artifacts/api-server/src/services/documentIntake/extraction/supplierPrefill.ts`
+- `artifacts/api-server/src/services/documentIntake/extraction/supplierPrefill.test.ts`
+- `artifacts/api-server/src/services/documentIntake/service.ts`
+- `artifacts/api-server/src/routes/documentIntake.ts`
+- `artifacts/ledgerly/src/api/documentIntake.mjs`
+- `artifacts/ledgerly/src/api/documentIntake.test.mjs`
+- `artifacts/ledgerly/src/features/documentIntake/useDocumentIntake.jsx`
+- `artifacts/ledgerly/src/features/documentIntake/CaptureReview.jsx`
+- `artifacts/ledgerly/src/pages/AccountingDocumentForm.jsx`
+- `artifacts/api-server/src/services/accountingDocuments/formBrowser.ts`
+- `artifacts/api-server/src/services/accountingDocuments/integration.test.ts`
+- `tools/accounting-flow/supplier-prefill-form-entry.jsx`
+- `tools/accounting-flow/fixtures/SYN-PREFILL.pdf`
+- `tools/accounting-flow/fixtures/SYN-PREFILL.jpg`
+- `tools/development/check.mjs` (register the new check only)
+
+Test the existing supplier bill and credit review before changing it. Limit
+implementation to editable document-number and issue-date suggestions from
+the original PDF or photo. Leave each unreadable field blank independently.
+Keep the original accessible and its source date separate from the entered
+date. Preserve user edits and deliberate clears across refresh or late
+extraction. Defer duplicate warnings, email forwarding and report shortcuts.
+Additional paths, parser or OCR dependencies, or an external service require
+separate owner and maintainer approval. Do not send documents to external services.
+
+Use synthetic PDF and photo bytes through the isolated browser review. Cover
+readable and unreadable values for each field, an edited date and the link to
+the original. Verify that review alone creates no draft and that explicit save,
+including a retry, creates exactly one linked draft per document with zero
+posted documents and zero journals. An independent reviewer must inspect the
+final feature commit. Run full development CI on that source and include the
+commit, review and run link at handback, or identify the blocker and outstanding
+checks. The exception expires at the first handback, successful or blocked.
+Further implementation requires fresh authority. Merge and deployment each
+require explicit owner approval.
+
 ## Launch completion policy (owner approved 4 November 2026)
 
 Optimise elapsed time and measured cost to the full launch, not agent occupancy,

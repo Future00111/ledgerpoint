@@ -92,3 +92,14 @@ test('saving disables selection, submission and explicit close controls', () => 
   const element = CreditSelectionAction({ ...control, busy: true, onOpen: noop });
   assert.equal(element.props.disabled, true);
 });
+
+test('a new return on the same bill line requires a fresh return reference', () => {
+  const previousReferences = new Map([[1, ['RETURN-123']]]);
+  for (const reference of ['', ' RETURN-123 ', 'RETURN-124']) {
+    const html = render(<CreditSelectionForm {...form} previousReferences={previousReferences}
+      values={{...values, return_reference:reference}} />);
+    assert.match(html, /id="claim-return-reference"[^>]*required/);
+    const submit = html.match(/<button[^>]*type="submit"[^>]*>/)[0];
+    assert.equal(/ disabled(?:=| |>)/.test(submit), reference !== 'RETURN-124');
+  }
+});

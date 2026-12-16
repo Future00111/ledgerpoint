@@ -1,3 +1,4 @@
+import { assertAfterSupplierReversals } from './supplierCreditReversal';
 import { fail } from '../financialDrafts/contract';
 import { document, hash, sales, type Queryable } from './core';
 import { amendmentHistory } from './amendments';
@@ -6,6 +7,7 @@ import { readReplacementBinding } from './replacementBindings';
 
 /** Caller holds the native company lock. Never rewrite the posted original. */
 export async function creditOriginal(q: Queryable, company: string, id: string, effective: string) {
+  await assertAfterSupplierReversals(q,company,id,effective);
   const original = await document(q, company, id, true);
   // Frozen conditional terms cannot be reinterpreted against a corrected base.
   const history = await amendmentHistory(q, company, original);

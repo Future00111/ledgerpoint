@@ -21,23 +21,25 @@ export function SourcePreviewView({ filename, state, onOpen, onClose, onImageErr
   </div>;
 }
 
-function ScopedSourcePreview({ companyId, source }) {
+function ScopedSourcePreview({ companyId, source, autoOpen }) {
   const regionId = useId();
   const [state, setState] = useState({ status: 'closed', url: null, error: null });
   const preview = useRef(null);
-  const open = () => {
-    preview.current ??= createSourcePreview({ companyId, source, load: documentIntake.content, publish: setState });
-    return preview.current.open();
-  };
-  useEffect(() => () => { preview.current?.dispose(); preview.current = null; }, []);
+  const open = () => preview.current?.open();
+  useEffect(() => {
+    const controller = createSourcePreview({ companyId, source, load: documentIntake.content, publish: setState });
+    preview.current = controller;
+    if (autoOpen) void controller.open();
+    return () => { controller.dispose(); preview.current = null; };
+  }, [companyId, source.id, source.media_type, source.byte_length, autoOpen]);
   return <SourcePreviewView filename={source.filename} state={state} regionId={regionId}
     onOpen={open} onClose={() => preview.current?.close()} onImageError={url => preview.current?.imageFailed(url)} />;
 }
 
-export default function SourcePreview({ companyId, source }) {
+export default function SourcePreview({ companyId, source, autoOpen = false }) {
   if (!canPreviewSource(source)) return <p className="text-xs text-muted-foreground">{source?.media_type === 'application/pdf'
     ? 'PDF preview is not available here. Download the source file to review it.'
     : 'This file type cannot be previewed here. Download the source file to review it.'}</p>;
   // Keying the entire stateful viewer hides old company/source content during render, before effects run.
-  return <ScopedSourcePreview key={sourcePreviewScope(companyId, source)} companyId={companyId} source={source} />;
+  return <ScopedSourcePreview key={`${sourcePreviewScope(companyId, source)}:${autoOpen}`} companyId={companyId} source={source} autoOpen={autoOpen} />;
 }

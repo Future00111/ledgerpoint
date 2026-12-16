@@ -82,7 +82,7 @@ export function CompanyReports({ company, defaultTab }) {
       <PageHeader eyebrow="Financial reports" title={REPORT_TABS.find(([key]) => key === tab)?.[1]} description="Understand your posted accounts and follow the detail behind each figure."
         context={<><span className="font-medium text-foreground">{company.name}</span><span aria-hidden="true">·</span><span>{validation ? 'Choose valid dates' : reportPeriodLabel(tab, from, to)}</span></>}
         actions={<><Button asChild variant="outline"><Link to="/reports">All reports</Link></Button>{canExport && <Button onClick={exportCurrent}>Export {tab === 'gl' ? 'matching entries' : tab === 'parties' ? 'balances' : 'report'} CSV</Button>}</>} />
-      <div className="grid items-start gap-5 xl:grid-cols-[210px_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[200px_minmax(0,1fr)]">
       <aside className="space-y-4 xl:sticky xl:top-0"><ReportNavigation tab={tab} onChange={setTab} vertical /><p className="hidden px-3 text-xs leading-5 text-muted-foreground xl:block">Your figures are linked to posted documents. Select an amount to follow the detail.</p></aside>
       <div className="min-w-0 space-y-5">
       <ReportToolbar tab={tab} from={from} to={to} validation={validation} onDate={setDate} onPreset={setPeriod} />

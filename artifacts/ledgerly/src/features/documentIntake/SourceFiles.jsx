@@ -53,11 +53,11 @@ export function SourceRow({ source, companyId, canManage = false, highlighted = 
   </article>;
 }
 
-export function SourceCard({ source, companyId, canManage = false, highlighted = false, compact = false }) {
+export function SourceCard({ source, companyId, canManage = false, highlighted = false, compact = false, showOriginal = false }) {
   return <article id={`capture-${source.id}`} className={`rounded-xl border p-4 ${highlighted ? 'border-primary bg-primary/5' : 'bg-card'}`} aria-label={`Source file ${source.filename}`}>
     <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-words font-medium">{source.filename}</h3><p className="mt-1 text-xs text-muted-foreground">{source.media_type} · {Math.ceil(source.byte_length / 1024)} KiB{source.created_at ? ` · ${new Date(source.created_at).toLocaleDateString('en-GB')}` : ''}</p><p className="mt-1 text-sm text-muted-foreground">{source.document_id ? 'Linked to an accounting document' : 'Uploaded · ready for manual entry'}</p></div><SourceDownload companyId={companyId} source={source} /></div>
     {!compact && <div className="mt-4 flex flex-wrap gap-2"><SourceActions source={source} canManage={canManage} /></div>}
-    <div className="mt-3"><SourcePreview companyId={companyId} source={source} /></div>
+    <div className="mt-3"><SourcePreview companyId={companyId} source={source} autoOpen={showOriginal} /></div>
   </article>;
 }
 
