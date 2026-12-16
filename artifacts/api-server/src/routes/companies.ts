@@ -35,6 +35,7 @@ import { auditSpecializedMembershipChange, auditSpecializedMembershipChanges } f
 import { SensitiveAccessError } from "../services/payroll/access/boundary";
 import { readSpecialistAccessHistory } from "../services/payroll/access/membershipHistory";
 import { listOwnPayCreations, readPayCreationReceipt, readPayRecord, createPayRecord, exportPayRecord } from "../services/payroll/access/payRecord";
+import { createPayrollEmployee, listPayrollEmployees } from "../services/payroll/records/employees";
 import { readDraftRevision } from "../services/payroll/revisions/readDraftRevision";
 import { readEmployeeBankDetails } from "../services/payroll/access/bankDetails";
 import { readPersonalTaxPreparation, createPersonalTaxPreparation, exportPersonalTaxPreparation } from "../services/tax/access/preparationRecord";
@@ -92,11 +93,33 @@ const clerkIdentityLookup: CompanyIdentityLookup = {
 export function createCompaniesRouter(auth: RequestHandler = requireAuth, identities: CompanyIdentityLookup = clerkIdentityLookup) {
 const router = Router();
 // Apply before authentication so denied/unauthenticated responses also cannot be cached.
-router.use(["/:id/specialist-access-history", "/:id/payroll-pay-records", "/:id/payroll-pay-creation-receipts", "/:id/personal-tax-preparations", "/:id/payroll-bank-details", "/:id/payroll-run-revisions"], (_req, res, next) => {
+router.use(["/:id/payroll-employees", "/:id/specialist-access-history", "/:id/payroll-pay-records", "/:id/payroll-pay-creation-receipts", "/:id/personal-tax-preparations", "/:id/payroll-bank-details", "/:id/payroll-run-revisions"], (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
 router.use(auth);
+
+router.get("/:id/payroll-employees", async (req: Request, res: Response) => {
+  if (req.method !== 'GET') { res.set('Allow', 'GET, POST').status(405).end(); return; }
+  try {
+    if (Object.keys(req.query).some(key => key !== 'after')) throw new SensitiveAccessError('SENSITIVE_REQUEST_INVALID');
+    const { userId } = req as AuthenticatedRequest;
+    const data = await listPayrollEmployees(req.params["id"] as string, userId, req.query.after);
+    res.status(200).type('application/json').end(JSON.stringify(data));
+  } catch (error) {
+    companyError(req, res, error, 'payroll employees list error');
+  }
+});
+router.post("/:id/payroll-employees", async (req: Request, res: Response) => {
+  try {
+    if (Object.keys(req.query).length) throw new SensitiveAccessError('SENSITIVE_REQUEST_INVALID');
+    const { userId } = req as AuthenticatedRequest;
+    const result = await createPayrollEmployee(req.params["id"] as string, userId, req.body);
+    res.status(result.status === 'created' ? 201 : 200).type('application/json').end(JSON.stringify(result));
+  } catch (error) {
+    companyError(req, res, error, 'payroll employee create error');
+  }
+});
 
 router.get("/:id/payroll-run-revisions/:revisionId", async (req: Request, res: Response) => {
   if (req.method !== "GET") { res.set("Allow", "GET").status(405).end(); return; }

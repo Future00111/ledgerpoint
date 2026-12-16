@@ -1,6 +1,7 @@
 import { SensitiveAccessError, type SensitiveContext } from './boundary';
 
 const signatures = Object.freeze({
+  employee: 'public.ledgerly_create_payroll_employee(uuid,text,uuid,text,text,date)',
   pay: 'public.ledgerly_create_employee_pay_record(uuid,text,uuid,uuid,date,bigint)',
   personal_tax: 'public.ledgerly_create_personal_tax_preparation(uuid,text,uuid,uuid,integer,bigint)',
 });

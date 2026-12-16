@@ -7,6 +7,7 @@ import { buildIntent, formatSalary, payrollPermissions } from './model.mjs';
 import { PayExportButton } from './PayExportButton';
 import { useSensitiveEntry } from './useSensitiveEntry';
 import { RevisionReview } from './RevisionReview';
+import { EmployeeDirectory } from '../records/EmployeeDirectory';
 import { BankDetailsLookup } from './BankDetailsLookup';
 
 const blankForm = () => ({ employee: '', date: '', salary: '' });
@@ -23,7 +24,7 @@ export function PayRecordsWorkspace(props) {
   return <ScopedPayRecords key={JSON.stringify([actorId, companyId, role])} {...props} />;
 }
 
-function ScopedPayRecords({ companyId, companyName, actorId, role, client = payRecordsClient, bankClient, onRefreshAccess }) {
+function ScopedPayRecords({ companyId, companyName, actorId, role, client = payRecordsClient, bankClient, employeeClient, onRefreshAccess }) {
   const reviewRole = role === 'owner' || role === 'payroll_approver';
   const [serverReviewEnabled,setServerReviewEnabled] = useState(false);
   useEffect(() => {
@@ -44,8 +45,14 @@ function ScopedPayRecords({ companyId, companyName, actorId, role, client = payR
     return () => controller.abort();
   },[reviewRole]);
   const canPrepare = payrollPermissions(role).prepare;
+  const [chosenEmployee, setChosenEmployee] = useState(null);
   const { id, form, attempt, phase, lookupId, record, message, validation, busy, locked, save, lookup, fresh, update, changeLookup, denyAccess } =
     useSensitiveEntry({ companyId, role, client, canPrepare, blankForm, buildIntent, savedMessage: 'Pay record saved.' });
+  const employee = chosenEmployee?.id === form.employee ? chosenEmployee : null;
+  const selectEmployee = row => {
+    setChosenEmployee(row);
+    update('employee', row?.id ?? '');
+  };
   return <div className="workspace-page">
     <PageHeader eyebrow="Payroll preparation" title="Pay records" context={companyName}
       description="Dated annual salaries in GBP. Payroll calculations and payments are not available here." />
@@ -55,12 +62,15 @@ function ScopedPayRecords({ companyId, companyName, actorId, role, client = payR
       <p role="alert">The record or your access could not be confirmed. Previous values have been cleared. This does not prove that a save failed. Check another record ID or refresh company access before entering pay.</p>
       {onRefreshAccess && <Button onClick={onRefreshAccess}>Refresh company access</Button>}
     </div>}
+    {canPrepare && phase !== 'blocked' && <EmployeeDirectory companyId={companyId} client={employeeClient}
+      selectedId={form.employee} onSelect={selectEmployee} onDenied={denyAccess} disabled={locked || busy} />}
     <div className={`grid gap-6${canPrepare && phase !== 'blocked' ? ' xl:grid-cols-2' : ''}`}>
       {canPrepare && phase !== 'blocked' && <section className="workspace-card space-y-4 p-4 sm:p-6" aria-labelledby="pay-entry-heading" aria-busy={busy}>
         <h2 id="pay-entry-heading" className="text-lg font-semibold">Enter annual pay</h2>
-        <p className="text-sm text-muted-foreground">Use this company’s internal employee UUID. Each effective date creates a separate record.</p>
+        {employee ? <p>Annual pay for <strong>{employee.name}</strong></p> :
+          <p className="text-sm text-muted-foreground">Choose an employee above or use an existing employee reference.</p>}
         <form autoComplete="off" onSubmit={event => { event.preventDefault(); save(); }} className="space-y-4">
-          <label className="block space-y-1 text-sm">Employee reference<Input value={form.employee} onChange={event => update('employee', event.target.value)} disabled={locked} spellCheck={false} autoComplete="off" /></label>
+          {!employee && <label className="block space-y-1 text-sm">Employee reference<Input value={form.employee} onChange={event => update('employee', event.target.value)} disabled={locked} spellCheck={false} autoComplete="off" /></label>}
           <label className="block space-y-1 text-sm">Effective from<Input type="date" min="0001-01-01" max="9999-12-31" value={form.date} onChange={event => update('date', event.target.value)} disabled={locked} /></label>
           <label className="block space-y-1 text-sm">Annual salary (GBP)<Input inputMode="decimal" placeholder="48000.00" value={form.salary} onChange={event => update('salary', event.target.value)} disabled={locked} autoComplete="off" /></label>
           <p className="text-xs text-muted-foreground">Enter pounds and pence without commas. Currency is fixed to GBP.</p>
@@ -82,7 +92,7 @@ function ScopedPayRecords({ companyId, companyName, actorId, role, client = payR
         </form>
         {canPrepare && phase === 'draft' && <OwnPayCreations companyId={companyId} role={role} client={client}
           busy={busy} onDenied={denyAccess} onSelect={target => { changeLookup(target); lookup(target); }} />}
-        {record && <PayRecordDetails record={record} role={role} />}
+        {record && <PayRecordDetails record={record} role={role} employeeName={record.employee_id === employee?.id ? employee?.name : null} />}
         {record && <PayExportButton key={record.id} companyId={companyId} record={record} role={role} client={client} onDenied={denyAccess} />}
       </section>
     </div>
@@ -127,14 +137,14 @@ function OwnPayCreations({ companyId, role, client, onSelect, onDenied, busy }) 
   </div>;
 }
 
-export function PayRecordDetails({ record, role }) {
+export function PayRecordDetails({ record, role, employeeName }) {
   return <section className="space-y-3 rounded-xl border p-4" aria-label="Saved pay record">
     <h3 className="font-semibold">Saved pay record</h3>
     <dl className="space-y-3 text-sm">
       <div><dt className="text-muted-foreground">Record ID</dt><dd className="break-all">{record.id}</dd></div>
       <div><dt className="text-muted-foreground">Effective from</dt><dd>{record.effective_from}</dd></div>
       <div><dt className="text-muted-foreground">Annual salary (GBP)</dt><dd className="text-xl font-semibold tabular-nums">{formatSalary(record.annual_salary_pence)}</dd></div>
-      {payrollPermissions(role).prepare && record.employee_id && <div><dt className="text-muted-foreground">Employee reference</dt><dd className="break-all">{record.employee_id}</dd></div>}
+      {payrollPermissions(role).prepare && record.employee_id && <div><dt className="text-muted-foreground">{employeeName ? 'Employee' : 'Employee reference'}</dt><dd className="break-all">{employeeName || record.employee_id}</dd></div>}
     </dl>
   </section>;
 }

@@ -285,6 +285,17 @@
       "sha256": "6d26ebe54286b1ab3f6099015146da6fb8586e2b71f2844cf7d077fac4a7ecd7"
     },
     {
+      "id": "payroll-records",
+      "path": "lib/db/migrations/payroll-records.review.sql",
+      "contractVersion": 1,
+      "dependencies": [
+        "employee-pay-create",
+        "employee-bank-details",
+        "canonical-security-overlay"
+      ],
+      "sha256": "9bb66b5542e01a0c79e39eb2a88c4c7c433d01d27eeb1b2cc38623a0e5b6e681"
+    },
+    {
       "id": "pay-run-draft-revisions",
       "path": "lib/db/migrations/pay-run-draft-revisions.review.sql",
       "contractVersion": 1,

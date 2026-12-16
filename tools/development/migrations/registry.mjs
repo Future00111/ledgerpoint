@@ -34,6 +34,7 @@ const prerequisites = new Map([
   ['personal-tax-preparations', ['accounting-documents']],
   ['personal-tax-create', ['personal-tax-preparations']],
   ['employee-bank-details', ['accounting-documents']],
+  ['payroll-records', ['employee-pay-create','employee-bank-details','canonical-security-overlay']],
   ['pay-run-draft-revisions', ['employee-pay-create','canonical-security-overlay']],
   ['credit-return-cycles', ['credit-tracking']],
   ['credit-receipt-replacements', ['credit-return-cycles']],
@@ -80,9 +81,9 @@ export function loadMigrationInputs(root) {
 }
 
 // This attests installed history only; schema controls require separate verification.
-export function expectedMigrationHistory(inputs, { includeAmendments = false, includePayRevisions = false } = {}) {
-  return [...migrationOrder.filter(id => id !== 'pay-run-draft-revisions').filter(id => includeAmendments || !['accounting-document-amendments','conditional-discount-corrected-observations','conditional-discount-commercial-credits'].includes(id)),
-    'canonical-security-overlay', ...(includePayRevisions ? ['pay-run-draft-revisions'] : [])].map(id => ({ id, sha256: sha256(Buffer.from(inputs[id])), contract_version: 1,
+export function expectedMigrationHistory(inputs, { includeAmendments = false, includePayRevisions = false, includePayrollEmployees = false } = {}) {
+  return [...migrationOrder.filter(id => !['pay-run-draft-revisions','payroll-records'].includes(id)).filter(id => includeAmendments || !['accounting-document-amendments','conditional-discount-corrected-observations','conditional-discount-commercial-credits'].includes(id)),
+    'canonical-security-overlay', ...(includePayrollEmployees ? ['payroll-records'] : []), ...(includePayRevisions ? ['pay-run-draft-revisions'] : [])].map(id => ({ id, sha256: sha256(Buffer.from(inputs[id])), contract_version: 1,
       dependencies: id === 'canonical-security-overlay' ? ['w03-invoice-drafts'] : [...prerequisites.get(id)] }));
 }
 // Earlier disposable installers recorded these three edges from list order.
