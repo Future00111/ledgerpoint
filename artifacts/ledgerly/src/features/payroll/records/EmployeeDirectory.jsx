@@ -9,6 +9,7 @@ export function EmployeeDirectory({ companyId, selectedId, onSelect, onDenied, d
   const [rows, setRows] = useState([]);
   const [next, setNext] = useState(null);
   const [listLoading, setListLoading] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const [listError, setListError] = useState('');
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(blank);
@@ -35,6 +36,7 @@ export function EmployeeDirectory({ companyId, selectedId, onSelect, onDenied, d
         return [...new Map([...retained, ...page.employees].map(row => [row.id, row])).values()];
       });
       setNext(page.next);
+      setListLoaded(true);
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error?.status === 401 || error?.status === 403) callbacks.current.onDenied();
@@ -44,10 +46,7 @@ export function EmployeeDirectory({ companyId, selectedId, onSelect, onDenied, d
     }
   }
 
-  useEffect(() => {
-    load();
-    return () => { listRequest.current?.abort(); saveRequest.current?.abort(); };
-  }, [companyId, client]);
+  useEffect(() => () => { listRequest.current?.abort(); saveRequest.current?.abort(); }, [companyId, client]);
 
   async function save(event) {
     event.preventDefault();
@@ -95,7 +94,12 @@ export function EmployeeDirectory({ companyId, selectedId, onSelect, onDenied, d
   return <section className="workspace-card space-y-4 p-4 sm:p-6" aria-labelledby="employees-heading">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="employees-heading" className="text-lg font-semibold">Employees</h2>
-      {!adding && <Button type="button" disabled={disabled} onClick={() => { setAdding(true); setSaveMessage(''); }}>Add employee</Button>}
+      {!adding && <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={disabled} onClick={() => { setAdding(true); setSaveMessage(''); }}>Add employee</Button>
+        <Button type="button" variant="outline" disabled={disabled || listLoading || saving} onClick={() => load()}>
+          {listLoaded ? 'Refresh employees' : 'Find employees'}
+        </Button>
+      </div>}
     </div>
     {adding && <form className="space-y-3" onSubmit={save} autoComplete="off">
       <fieldset className="space-y-3" disabled={Boolean(intent) || disabled}>
@@ -115,16 +119,15 @@ export function EmployeeDirectory({ companyId, selectedId, onSelect, onDenied, d
     </form>}
     {saveError && <p role="alert">{saveError}</p>}
     {saveMessage && <p role="status">{saveMessage}</p>}
-    {listError && <div className="space-y-2"><p role="alert">{listError}</p>
-      <Button type="button" variant="outline" disabled={listLoading} onClick={() => load()}>Reload employees</Button></div>}
+    {listError && <p role="alert">{listError}</p>}
     {listLoading && <p className="text-sm" role="status">Loading employees…</p>}
     {ordered.length > 0 ? <label className="block space-y-1 text-sm">Employee for pay record
       <select className="block h-11 w-full rounded-md border bg-background px-3" value={selected?.id ?? ''}
         onChange={event => onSelect(rows.find(row => row.id === event.target.value) ?? null)} disabled={disabled || saving}>
         <option value="">Select by name</option>
         {ordered.map(row => <option key={row.id} value={row.id}>{row.name} · {row.payroll_number}</option>)}
-      </select></label> : !listError && !listLoading && <p className="text-sm text-muted-foreground">Add an employee to select them here.</p>}
+      </select></label> : listLoaded && !listError && !listLoading && <p className="text-sm text-muted-foreground">No employees have been added to this company.</p>}
     {selected && <p className="text-sm text-muted-foreground">Employment start date <time dateTime={selected.start_date}>{selected.start_date}</time></p>}
-    {next && <Button type="button" variant="outline" disabled={listLoading} onClick={() => load(next)}>Load more employees</Button>}
+    {next && <Button type="button" variant="outline" disabled={disabled || listLoading || saving} onClick={() => load(next)}>Load more employees</Button>}
   </section>;
 }
