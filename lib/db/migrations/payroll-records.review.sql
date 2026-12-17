@@ -2,7 +2,10 @@
 CREATE TABLE public.payroll_employees (
   company_id uuid NOT NULL REFERENCES public.companies(id),
   id uuid NOT NULL CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab]'),
-  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120 AND name = btrim(name) AND name !~ U&'[\0001-\001F\007F-\009F]'),
+  name text NOT NULL CHECK (
+    char_length(name) >= 1 AND char_length(name) <= 120
+    AND name = btrim(name) AND name !~ U&'[\0001-\001F\007F-\009F]'
+  ),
   payroll_number text NOT NULL CHECK (payroll_number ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
   start_date date NOT NULL CHECK (start_date BETWEEN DATE '1900-01-01' AND DATE '2199-12-31'),
   created_by_employee_command boolean NOT NULL DEFAULT false,

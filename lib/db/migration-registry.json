@@ -293,7 +293,7 @@
         "employee-bank-details",
         "canonical-security-overlay"
       ],
-      "sha256": "9bb66b5542e01a0c79e39eb2a88c4c7c433d01d27eeb1b2cc38623a0e5b6e681"
+      "sha256": "7f34946bba8e14eb9710b579a4570ef1e70e89372382411811b26b0bfbf0057d"
     },
     {
       "id": "pay-run-draft-revisions",
