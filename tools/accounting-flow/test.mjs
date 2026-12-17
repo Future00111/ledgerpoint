@@ -41,7 +41,7 @@ try {
   admin=new Client({host:socket,port,user:'w03_bootstrap',database:'postgres',password:()=>'',ssl:false,options:'-c timezone=UTC'});await admin.connect();
   await admin.query('CREATE DATABASE ledgerly_accounting_flow_test');await admin.end();
   admin=new Client({host:socket,port,user:'w03_bootstrap',database:'ledgerly_accounting_flow_test',password:()=>'',ssl:false,options:'-c timezone=UTC'});await admin.connect();
-  await installSchema(admin,exportSchema(),{includeAmendments:true});await admin.end();admin=null;
+  await installSchema(admin,exportSchema(),{includeAmendments:true,includePayrollEmployees:true});await admin.end();admin=null;
   // The canonical suite requires its own empty baseline and UUID-bound identity.
   // Never reuse the accounting fixtures or a caller-supplied database.
   const canonicalDatabase='ledgerly_canonical_test_'+runId.replaceAll('-','');

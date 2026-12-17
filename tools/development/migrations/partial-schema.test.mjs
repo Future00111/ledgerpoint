@@ -316,11 +316,12 @@ async function historyAPI() {
   const api = await import(pathToFileURL(path.join(process.cwd(), 'tools/development/migrations/registry.mjs')).href);
   return { ...api, inputs: api.loadMigrationInputs(process.cwd()) };
 }
+const accountingFlowProfile = { includeAmendments: true, includePayrollEmployees: true };
 test('real PostgreSQL: applied migration history is readable but never mutable by runtime', async () => {
   const { checkInstalledMigrationHistory, inputs } = await historyAPI();
   await unchangedAfterRollback(async () => {
     await restricted();
-    assert.equal(await checkInstalledMigrationHistory(admin, inputs, { includeAmendments: true }), true);
+    assert.equal(await checkInstalledMigrationHistory(admin, inputs, accountingFlowProfile), true);
   });
   for (const sql of [
     "INSERT INTO schema_migrations(id,sha256,contract_version,dependencies) VALUES('unexpected',repeat('0',64),1,'[]')",
@@ -341,7 +342,7 @@ for (const [name, sql] of [
     await admin.query('ALTER TABLE schema_migrations DISABLE TRIGGER ledgerly_migration_history_immutable');
     await admin.query(sql);
     await restricted();
-    await assert.rejects(() => checkInstalledMigrationHistory(admin, inputs, { includeAmendments: true }),
+    await assert.rejects(() => checkInstalledMigrationHistory(admin, inputs, accountingFlowProfile),
       { code: 'MIGRATION_HISTORY_INCOMPATIBLE' });
   });
 });
@@ -350,12 +351,13 @@ test('real PostgreSQL: absent migration history fails closed with no automatic c
   await unchangedAfterRollback(async () => {
     await admin.query('ALTER TABLE schema_migrations RENAME TO held_migration_history');
     await restricted();
-    await assert.rejects(() => checkInstalledMigrationHistory(admin, inputs, { includeAmendments: true }),
+    await assert.rejects(() => checkInstalledMigrationHistory(admin, inputs, accountingFlowProfile),
       { code: 'MIGRATION_HISTORY_UNAVAILABLE' });
   });
 });
 test('real PostgreSQL: interrupted migration-history recording leaves no DDL or version rows', async () => {
-  const { recordInstalledMigrationHistory, inputs } = await historyAPI();
+  const { recordInstalledMigrationHistory, expectedMigrationHistory, inputs } = await historyAPI();
+  const profile = { includeAmendments: true, includePayRevisions: true, includePayrollEmployees: true };
   const database = 'ledgerly_history_failure_test';
   await admin.query(`CREATE DATABASE ${database}`);
   const candidate = new pg.Client({ host: socket, port: 55441, user: 'w03_bootstrap',
@@ -369,15 +371,19 @@ test('real PostgreSQL: interrupted migration-history recording leaves no DDL or 
         throw Object.assign(new Error('Synthetic interruption'), { code: 'SYNTHETIC_INTERRUPTION' });
       return candidate.query(sql, params);
     } };
-    await assert.rejects(() => recordInstalledMigrationHistory(interrupted, inputs, { includeAmendments: true }),
+    await assert.rejects(() => recordInstalledMigrationHistory(interrupted, inputs, profile),
       { code: 'SYNTHETIC_INTERRUPTION' });
     await candidate.query('ROLLBACK');
     assert.equal((await candidate.query("SELECT to_regclass('public.schema_migrations') present")).rows[0].present, null);
     assert.equal((await candidate.query("SELECT count(*)::int n FROM pg_proc WHERE pronamespace='public'::regnamespace")).rows[0].n, 0);
     await candidate.query('BEGIN');
-    await recordInstalledMigrationHistory(candidate, inputs, { includeAmendments: true, includePayRevisions: true });
+    await recordInstalledMigrationHistory(candidate, inputs, profile);
     await candidate.query('COMMIT');
-    assert.deepEqual((await candidate.query('SELECT id FROM schema_migrations')).rows.map(row => row.id).sort(), Object.keys(inputs).sort());
+    const { rows } = await candidate.query('SELECT id,sha256,contract_version,dependencies FROM schema_migrations ORDER BY id');
+    const expected = expectedMigrationHistory(inputs, profile);
+    const byId = entries => new Map(entries.map(row => [row.id, row]));
+    assert.deepEqual(byId(rows), byId(expected));
+    assert.deepEqual(rows.map(row => row.id).sort(), Object.keys(inputs).sort());
   } finally { await candidate.end(); await admin.query(`DROP DATABASE ${database}`); }
 });
 

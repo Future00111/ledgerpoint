@@ -2281,3 +2281,59 @@ test('bank storage enforces exactly eight ASCII digits and unique company employ
     [f.company, f.employee, '12345678']), (error: any) => error.code === '23505');
   assert.deepEqual(await bankReadAudits(f.company), []);
 });
+
+test('employee setup is audited, replayable, company scoped and preserves legacy references', async () => {
+  const f = await fixture(), other = await fixture();
+  const preparer = 'synthetic-employee-preparer', reader = 'synthetic-employee-reader';
+  await addMember(f.company, preparer, 'payroll_preparer');
+  await addMember(f.company, reader, 'payroll_reader');
+  const path = `/${f.company}/payroll-employees`;
+  const fields = { id:randomUUID(), name:'Synthetic Taylor', payroll_number:'P-101', start_date:'2026-10-01' };
+
+  assert.equal((await request(path, 'GET', undefined, other.owner)).status, 403);
+  assert.equal((await request(path, 'GET', undefined, reader)).status, 403);
+  assert.equal((await request(path, 'POST', fields, reader)).status, 403);
+  assert.equal((await request(path, 'POST', { ...fields, name:'Invalid\u0085Name' }, preparer)).status, 400);
+  const save = await request(path, 'POST', fields, preparer);
+  assert.equal(save.status, 201, save.body);
+  assert.equal(save.cacheControl,'no-store');
+  assert.deepEqual(JSON.parse(save.body), { employee:fields, status:'created' });
+  const replay = await request(path, 'POST', fields, preparer);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(JSON.parse(replay.body), { employee:fields, status:'replayed' });
+  assert.equal((await request(path, 'POST', { ...fields, id:randomUUID() }, preparer)).status,409);
+  const list = await request(path, 'GET', undefined, f.owner);
+  assert.equal(list.cacheControl,'no-store');
+  assert.deepEqual(JSON.parse(list.body), { employees:[fields],next:null });
+  assert.deepEqual(JSON.parse((await request(`/${other.company}/payroll-employees`, 'GET', undefined, other.owner)).body), { employees:[], next:null });
+
+  const legacy = randomUUID();
+  await admin.query(`INSERT INTO employee_pay_records(company_id,id,employee_id,effective_from,annual_salary_pence)
+    VALUES($1,$2,$3,'2026-10-01',4800000)`,[f.company,randomUUID(),legacy]);
+  assert.equal((await request(path, 'POST', { ...fields,id:legacy,payroll_number:'P-102' }, preparer)).status,409);
+  const pay = await request(`/${f.company}/payroll-pay-records`, 'POST',
+    { id:randomUUID(),employee_id:fields.id,effective_from:fields.start_date,annual_salary_pence:'4800000' }, preparer);
+  assert.equal(pay.status,201,pay.body);
+
+  const audit = await admin.query(`SELECT actor_id,target_id,context FROM accounting_audit_events
+    WHERE company_id=$1 AND action='payroll_employee_create'`, [f.company]);
+  assert.deepEqual(audit.rows, [{ actor_id:preparer,target_id:fields.id,context:{ contract:'payroll-employee.v1',role:'payroll_preparer' } }]);
+  await assert.rejects(pool.query('UPDATE payroll_employees SET name=$1 WHERE company_id=$2',[fields.name,f.company]),{code:'42501'});
+});
+
+test('employee setup rolls back when the employee creation audit receipt is suppressed', async () => {
+  const f = await fixture();
+  const fields = { id:randomUUID(), name:'Synthetic Rollback', payroll_number:'ROLLBACK-1', start_date:'2026-10-01' };
+  await admin.query(`CREATE FUNCTION test_suppress_employee_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.action = 'payroll_employee_create' THEN RETURN NULL; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER test_suppress_employee_audit BEFORE INSERT ON public.accounting_audit_events
+    FOR EACH ROW EXECUTE FUNCTION test_suppress_employee_audit();`);
+  try {
+    const result = await request(`/${f.company}/payroll-employees`, 'POST', fields, f.owner);
+    assert.equal(result.status, 503, result.body);
+    assert.equal((await admin.query('SELECT id FROM payroll_employees WHERE company_id=$1 AND id=$2', [f.company,fields.id])).rowCount, 0);
+  } finally {
+    await admin.query(`DROP TRIGGER test_suppress_employee_audit ON public.accounting_audit_events;
+      DROP FUNCTION test_suppress_employee_audit();`);
+  }
+});
